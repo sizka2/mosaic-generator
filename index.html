@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mosaic Generator</title>
-<meta name="claude:search" content="A trencadís mosaic generator and colouring tool inspired by Gaudí's broken-tile mosaics. Enter a seed and a piece count to generate an uncoloured square or circular mosaic of curved shards arranged in sunflower spirals, rosettes, ripples and flowing waves, then colour the pieces with a brush, a bucket fill and an eraser, merge random corners into larger pieces with vertex breaks, run flowing waves across the canvas that pull nearby joints onto smooth curves, or reshape them with an edit tool that drags and deletes corner points and moves or removes shapes, with hue, saturation and value variance for each tile. A crystalline option swaps the curves for compact angular facets in starbursts and geode bands, and shape sliders set whole circles, crescents, squares and triangles of varying sizes, with adjustable minimum and maximum sizes for each kind, among the shards in either structure, on top of the piece count. Switch between glazed ceramic with grout, glowing stained glass with thin wire frames and bloom, and a muted woven tapestry; blank pieces and joints can be set to any colour. Works like a digital colouring book or mosaic designer.">
+<meta name="claude:search" content="A trencadís mosaic generator and colouring tool inspired by Gaudí's broken-tile mosaics. Enter a seed and a piece count to generate an uncoloured square or circular mosaic of curved shards arranged in sunflower spirals, rosettes, ripples and flowing waves, then colour the pieces with a brush, a bucket fill and an eraser, merge random corners into larger pieces with vertex breaks, run flowing waves across the canvas that pull nearby joints onto smooth curves, or reshape them with an edit tool that drags and deletes corner points and moves or removes shapes, with hue, saturation and value variance for each tile. A crystalline option swaps the curves for compact angular facets in starbursts and geode bands, and shape sliders set whole circles, crescents, squares and triangles of varying sizes, with adjustable minimum and maximum sizes for each kind and an option to let them overlap, among the shards in either structure, on top of the piece count. Switch between glazed ceramic with grout, glowing stained glass with thin wire frames and bloom, and a muted woven tapestry; blank pieces and joints can be set to any colour. Works like a digital colouring book or mosaic designer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Federo&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
@@ -40,6 +40,7 @@ h2{font:700 15px/1.3 Figtree,sans-serif;margin:0 0 10px}
 .szr{display:grid;grid-template-columns:minmax(0,1fr) auto;margin-top:10px}.szr>.rng{grid-column:1/-1;margin-top:2px}
 .szr .szn{font-size:14px;font-weight:600}.szr output{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 .tog{grid-column:1/-1;display:flex;align-items:center;gap:8px;margin:6px 0 0;font-size:13px;color:var(--ink);cursor:pointer}.tog input{width:16px;height:16px;margin:0;accent-color:var(--acc)}
+#ovRow{grid-template-columns:minmax(0,1fr) auto;margin-top:6px}#ovRow input{grid-column:1/-1}#ovRow.off{opacity:.45}
 .szr .rng{grid-template-columns:34px minmax(0,1fr);align-items:center;margin-top:0}.szr .rng label{font-size:13px;margin:0}.szr .rng input{grid-column:auto}
 .fold>summary h2{margin:0}
 .fold>summary .chev{color:var(--muted);transition:transform .15s}
@@ -139,7 +140,10 @@ kbd{font:600 12px Figtree,sans-serif;border:1px solid var(--line);border-radius:
       <div class="rng"><label for="squares">Squares</label><output id="squaresO"></output><input type="range" id="squares" min="0" max="40" step="1" value="0"></div>
       <div class="rng"><label for="triangles">Triangles</label><output id="trianglesO"></output><input type="range" id="triangles" min="0" max="40" step="1" value="0"></div>
       <details class="fold sub" data-fold="shapesizes"><summary><span>Shape parameters</span><svg class="chev" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
-        <p class="hint" style="margin-top:2px">Size in pieces across: 1 is about one shard wide. Applied on Generate.</p>
+        <p class="hint" style="margin-top:2px">Applied on Generate.</p>
+        <div class="szr"><label class="tog" for="ovOn" style="margin-top:0"><input type="checkbox" id="ovOn" role="switch"><span>Allow overlap</span></label>
+          <div class="rng" id="ovRow"><label for="ovAmt">Overlap</label><output id="ovAmtO"></output><input type="range" id="ovAmt" min="5" max="100" step="5" value="50"></div></div>
+        <p class="hint">Sizes in pieces across: 1 is about one shard wide.</p>
         <div class="szr"><span class="szn">Circles</span><output id="sz-circleO"></output>
           <div class="rng"><label for="sz-circle-min">Min</label><input type="range" id="sz-circle-min" min="0.5" max="12" step="0.1"></div>
           <div class="rng"><label for="sz-circle-max">Max</label><input type="range" id="sz-circle-max" min="0.5" max="12" step="0.1"></div></div>
@@ -153,7 +157,7 @@ kbd{font:600 12px Figtree,sans-serif;border:1px solid var(--line);border-radius:
         <div class="szr"><span class="szn">Triangles</span><output id="sz-triangleO"></output>
           <div class="rng"><label for="sz-triangle-min">Min</label><input type="range" id="sz-triangle-min" min="0.5" max="12" step="0.1"></div>
           <div class="rng"><label for="sz-triangle-max">Max</label><input type="range" id="sz-triangle-max" min="0.5" max="12" step="0.1"></div></div>
-        <button id="szReset" class="small">Reset sizes</button>
+        <button id="szReset" class="small">Reset shape parameters</button>
       </details>
       <span class="lab" style="margin-top:12px">Waves</span>
       <div class="rng"><label for="waves">Count</label><output id="wavesO"></output><input type="range" id="waves" min="0" max="6" step="1" value="0"></div>
@@ -384,7 +388,34 @@ function generate(seedStr, N, shape, counts, round) {
   // Each kind draws on its own random stream, so the same seed keeps every shape in place
   // whatever the other counts are. A shape is { x, y, r (bounding radius), sd (signed distance) }.
   const C = [], gap = s * 0.45;
-  const fits = (x, y, r) => x - r > 3 && y - r > 3 && x + r < R - 3 && y + r < R - 3 && !outC(x, y, -r - 3) && !C.some(c => Math.hypot(c.x - x, c.y - y) < c.r + r + gap);
+  const onCanvas = (x, y, r) => x - r > 3 && y - r > 3 && x + r < R - 3 && y + r < R - 3 && !outC(x, y, -r - 3);
+  const fits = (x, y, r) => onCanvas(x, y, r) && !C.some(c => Math.hypot(c.x - x, c.y - y) < c.r + r + gap);
+  // overlap (0..1): a new shape may lie over earlier ones, as long as each of them keeps
+  // at least 1 - 2/3 * overlap of itself in view (sampled on a coarse grid)
+  const ovA = Math.max(0, Math.min(1, +counts.overlap || 0)), keepVis = 1 - ovA * 2 / 3;
+  const visible = (k, top) => {
+    const c = C[k], st = Math.max(1.5, c.r / 10); let tot = 0, seen = 0;
+    for (let y = c.y - c.r; y <= c.y + c.r; y += st) for (let x = c.x - c.r; x <= c.x + c.r; x += st) {
+      if (c.sd(x, y) >= 0) continue;
+      tot++;
+      let cov = top.sd(x, y) < 0;
+      for (let j = k + 1; j < C.length && !cov; j++) { const d = C[j]; if (Math.abs(d.x - x) < d.r && Math.abs(d.y - y) < d.r && d.sd(x, y) < 0) cov = true; }
+      if (!cov) seen++;
+    }
+    return tot ? seen / tot : 1;
+  };
+  // try to lay a shape (built only when needed); without overlap this is exactly the old test
+  const place = (x, y, r, build) => {
+    if (!ovA) { if (!fits(x, y, r)) return false; C.push(build()); return true; }
+    if (!onCanvas(x, y, r)) return false;
+    const cand = build();
+    for (let k = 0; k < C.length; k++) {
+      const c = C[k], d = Math.hypot(c.x - x, c.y - y);
+      if (d >= c.r + cand.r) { if (d < c.r + cand.r + gap) return false; continue; } // a near miss keeps the usual gap
+      if (visible(k, cand) < keepVis) return false;
+    }
+    C.push(cand); return true;
+  };
   const shp = (kind, x, y, size, t) => { const sp = { kind, x, y, size, t }; return { ...buildShape(sp), sp }; };
   const disc = (x, y, r) => shp('circle', x, y, r, 0);
   const poly = (x, y, m, ap, rot) => shp(m === 4 ? 'square' : 'triangle', x, y, ap, rot);
@@ -400,7 +431,7 @@ function generate(seedStr, N, shape, counts, round) {
     const cap = Math.max(R * 0.14, Math.min(R * 0.3, s * aHi)), floor = z0 > SIZE_DEF[0] ? s * aLo : 0;
     if (kind === 'circle') { // circles at the heart of a motif: the middle of the range
       let lo = Math.max(aLo, 0.7), hi = Math.min(aHi, 1.6); if (lo > hi) { lo = aLo; hi = aHi; }
-      for (const o of motifs) if (got < K && crng() < 0.6) { const r = Math.min(cap, s * (lo + crng() * (hi - lo))); if (fits(o.x, o.y, r)) { C.push(disc(o.x, o.y, r)); got++; } }
+      for (const o of motifs) if (got < K && crng() < 0.6) { const r = Math.min(cap, s * (lo + crng() * (hi - lo))); if (place(o.x, o.y, r, () => disc(o.x, o.y, r))) got++; }
     }
     for (let tries = 0; got < K && tries < K * 120; tries++) {
       const u = crng(), a = Math.min(cap, Math.max(floor, s * (aLo + (aHi - aLo) * u * u * u) * (tries > K * 60 ? 0.6 : 1))); // shrink if space runs out
@@ -408,7 +439,7 @@ function generate(seedStr, N, shape, counts, round) {
       const x = r + crng() * (R - 2 * r), y = r + crng() * (R - 2 * r);
       let t = kind === 'circle' ? 0 : crng() * 6.283;
       if (kind === 'square' && counts.squareUpright) t = 0; // sides square to the canvas (the draw is still made, so nothing else moves)
-      if (fits(x, y, r)) { C.push(make[kind](x, y, a, t)); got++; }
+      if (place(x, y, r, () => make[kind](x, y, a, t))) got++;
     }
   }
   const inC = (x, y, pad) => { for (const c of C) if (Math.hypot(x - c.x, y - c.y) < c.r + pad && c.sd(x, y) < pad) return true; return false; };
@@ -1457,7 +1488,7 @@ function variedColour(base) {
 const toHex = c => '#' + (c >>> 0 & 0xffffff).toString(16).padStart(6, '0');
 
 /* ---------- state ---------- */
-const st = { seed: 'trencadis', n: 700, tool: 'brush', size: 0, col: '#1f5fc4', hv: 8, sv: 10, vv: 12, blank: DEF_BLANK, grout: DEF_GROUT, wire: DEF_WIRE, style: 'ceramic', bloom: 45, shape: 'organic', canvas: 'square', circles: 0, crescents: 0, squares: 0, triangles: 0, waves: 0, breaks: 0, sizes: null, squareUpright: false };
+const st = { seed: 'trencadis', n: 700, tool: 'brush', size: 0, col: '#1f5fc4', hv: 8, sv: 10, vv: 12, blank: DEF_BLANK, grout: DEF_GROUT, wire: DEF_WIRE, style: 'ceramic', bloom: 45, shape: 'organic', canvas: 'square', circles: 0, crescents: 0, squares: 0, triangles: 0, waves: 0, breaks: 0, sizes: null, squareUpright: false, overlap: false, overlapAmt: 50 };
 const SIZE_KINDS = ['circle', 'crescent', 'square', 'triangle'];
 const defSizes = () => Object.fromEntries(SIZE_KINDS.map(k => [k, SIZE_DEF.slice()]));
 const SHAPES = ['circles', 'crescents', 'squares', 'triangles', 'waves', 'breaks'];
@@ -1537,7 +1568,7 @@ const TIPS = { brush: 'Click or drag to colour pieces', bucket: 'Click an uncolo
 function regenerate(keep, ed, wc) {
   $('busy').classList.add('on');
   setTimeout(() => {
-    M = generate(st.seed, st.n, st.shape, { circle: st.circles, crescent: st.crescents, square: st.squares, triangle: st.triangles, wave: st.waves, sizes: st.sizes, squareUpright: st.squareUpright }, st.canvas === 'round');
+    M = generate(st.seed, st.n, st.shape, { circle: st.circles, crescent: st.crescents, square: st.squares, triangle: st.triangles, wave: st.waves, sizes: st.sizes, squareUpright: st.squareUpright, overlap: st.overlap ? st.overlapAmt / 100 : 0 }, st.canvas === 'round');
     cv.style.background = M.round ? 'transparent' : '';
     G = null; edits = []; sel = null; drag = null;
     M.waveCtl = Array.isArray(wc) && wc.length === M.waveCtl0.length && wc.every(w => w && Array.isArray(w.pts) && w.pts.length === 5) ? cloneWaves(wc) : cloneWaves(M.waveCtl0);
@@ -1931,6 +1962,7 @@ $('gen').addEventListener('click', () => {
   st.n = +$('pieces').value;
   for (const k of SHAPES) st[k] = +$(k).value;
   st.sizes = readSizeInputs(); st.squareUpright = $('sqUpright').checked;
+  st.overlap = $('ovOn').checked; st.overlapAmt = +$('ovAmt').value;
   st.shape = pendingShape;
   st.canvas = pendingCanvas;
   regenerate(null);
@@ -1946,7 +1978,10 @@ for (const k of SIZE_KINDS) for (const end of ['min', 'max']) $('sz-' + k + '-' 
   if (+lo.value > +hi.value) { if (end === 'min') hi.value = lo.value; else lo.value = hi.value; }
   syncSizeOut();
 });
-$('szReset').addEventListener('click', () => { setSizeInputs(defSizes()); $('sqUpright').checked = false; });
+$('szReset').addEventListener('click', () => { setSizeInputs(defSizes()); $('sqUpright').checked = false; setOverlapInputs(false, 50); });
+function syncOverlap() { const on = $('ovOn').checked; $('ovAmt').disabled = !on; $('ovRow').classList.toggle('off', !on); $('ovAmtO').textContent = $('ovAmt').value + '%'; }
+function setOverlapInputs(on, amt) { $('ovOn').checked = on; $('ovAmt').value = amt; syncOverlap(); }
+$('ovOn').addEventListener('change', syncOverlap); $('ovAmt').addEventListener('input', syncOverlap);
 $('undo').addEventListener('click', undo);
 $('redo').addEventListener('click', redo);
 $('clear').addEventListener('click', () => {
@@ -1993,7 +2028,8 @@ function start(data) {
   const sz = defSizes();
   if (st.sizes && typeof st.sizes === 'object') for (const k of SIZE_KINDS) { const v = st.sizes[k]; if (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)) { const a = Math.min(12, Math.max(0.5, v[0])), b = Math.min(12, Math.max(0.5, v[1])); sz[k] = [Math.min(a, b), Math.max(a, b)]; } }
   st.sizes = sz;
-  syncControls(); setSizeInputs(st.sizes); $('sqUpright').checked = st.squareUpright;
+  st.overlapAmt = Math.min(100, Math.max(5, Math.round(+st.overlapAmt / 5) * 5 || 50));
+  syncControls(); setSizeInputs(st.sizes); $('sqUpright').checked = st.squareUpright; setOverlapInputs(st.overlap, st.overlapAmt);
   regenerate(d && Array.isArray(d.cols) ? d.cols : null, d && d.edits, d && d.waveCtl);
 }
 window.claude?.hot?.snapshot?.(() => snapshot());
