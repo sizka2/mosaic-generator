@@ -20,8 +20,15 @@ header p{margin:0;color:#d6defb}
 main{max-width:1240px;margin:0 auto;padding:0 16px 32px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
 @media(max-width:880px){main{grid-template-columns:minmax(0,1fr)}}
 .stage{background:var(--panel);border-radius:14px;padding:12px}
-.wrap{position:relative;margin:0 auto;max-width:min(100%,calc(100vh - 150px));min-width:min(100%,320px)}
+.wrap{position:relative;margin:0 auto;max-width:min(100%,calc(100vh - 206px));min-width:min(100%,320px)}
 canvas{display:block;width:100%;height:auto;aspect-ratio:1;touch-action:none;border-radius:6px;cursor:crosshair;background:#a39b8f}
+/* the Geometry view leaves a margin of an eighth of the canvas on every side (MARGIN), covered by the overlay */
+.wrap.geo{display:flow-root}
+.wrap.geo #cv{opacity:.4;width:80%;margin:10%}
+.wrap.geo.flat #cv{opacity:0} /* piece outlines hidden: the overlay shows flat colours instead */
+.wrap.geo #ov{pointer-events:auto}
+.views{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-width:320px;margin:0 auto 12px}
+.views button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
 #ov{position:absolute;left:0;top:0;pointer-events:none;background:transparent;display:none}
 .ring{position:absolute;pointer-events:none;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.55);border-radius:50%;transform:translate(-50%,-50%);display:none}
 .busy{position:absolute;inset:0;display:none;place-items:center;background:rgba(20,32,58,.45);color:#fff;font-weight:600;border-radius:6px}
@@ -100,12 +107,17 @@ kbd{font:600 12px Figtree,sans-serif;border:1px solid var(--line);border-radius:
     <button id="undo" disabled>Undo</button>
     <button id="redo" disabled>Redo</button>
     <button id="clear">Clear colours</button>
+    <button id="clearLines" title="Remove every line, ellipse and rectangle you have drawn" disabled>Clear lines</button>
     <button id="save" hidden>Save PNG</button>
   </div>
   <button class="primary" id="gen">Generate</button>
 </div>
 <main>
   <div class="stage">
+    <div class="views" role="group" aria-label="View">
+      <button data-view="canvas" aria-pressed="true">Canvas</button>
+      <button data-view="geometry" aria-pressed="false">Geometry</button>
+    </div>
     <div class="wrap" id="wrap">
       <canvas id="cv" width="1024" height="1024" aria-label="Mosaic canvas"></canvas>
       <canvas id="ov" aria-hidden="true"></canvas>
@@ -165,20 +177,38 @@ kbd{font:600 12px Figtree,sans-serif;border:1px solid var(--line);border-radius:
     </section>
     <section>
       <details class="fold" data-fold="tool" open><summary><h2>Tool</h2><svg class="chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
-      <div class="tools" role="group" aria-label="Tool">
+      <div class="tools" id="canvasTools" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="group" aria-label="Tool">
         <button data-tool="brush" aria-pressed="true" title="Brush (B)"><svg viewBox="0 0 24 24"><path d="M14.5 4.5l5 5L11 18l-5-5z"/><path d="M6 13c-2 0-3 1.5-3 3.5S2 20 2 20s3.5.5 5-1 1.5-3 1-4"/></svg>Brush</button>
         <button data-tool="bucket" aria-pressed="false" title="Bucket (G)"><svg viewBox="0 0 24 24"><path d="M5 11l7-7 7 7-7 7z"/><path d="M5 11h14"/><path d="M20 15s-1.5 2-1.5 3a1.5 1.5 0 003 0c0-1-1.5-3-1.5-3z"/></svg>Bucket</button>
         <button data-tool="erase" aria-pressed="false" title="Eraser (E)"><svg viewBox="0 0 24 24"><path d="M8 20l-4-4 10-10 6 6-8 8z"/><path d="M8 20h12"/><path d="M9 11l6 6"/></svg>Eraser</button>
+      </div>
+      <div class="tools" id="geoTools" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="group" aria-label="Geometry tool" hidden>
         <button data-tool="edit" aria-pressed="false" title="Edit pattern (V)"><svg viewBox="0 0 24 24"><path d="M6.5 17.5l4.5-10M13 7.5l5 7"/><circle cx="5.5" cy="19" r="2"/><circle cx="12" cy="5.5" r="2"/><circle cx="19" cy="16" r="2"/></svg>Edit</button>
+        <button data-tool="move" aria-pressed="false" title="Move (M)"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg>Move</button>
+        <button data-tool="line" aria-pressed="false" title="Line (L)"><svg viewBox="0 0 24 24"><path d="M6.5 17.5l11-11"/><rect x="3" y="17" width="4" height="4"/><rect x="17" y="3" width="4" height="4"/></svg>Line</button>
+        <button data-tool="free" aria-pressed="false" title="Free line (F)"><svg viewBox="0 0 24 24"><path d="M3 17c3-9 7-12 9-9s-4 8-1 10 7-3 10-11"/></svg>Free line</button>
+        <button data-tool="ellipse" aria-pressed="false" title="Ellipse (O)"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9.5" ry="6.5"/></svg>Ellipse</button>
+        <button data-tool="rect" aria-pressed="false" title="Rectangle (R)"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12"/></svg>Rectangle</button>
       </div>
       <div class="rng" id="sizeRow"><label for="size">Brush size</label><output id="sizeO"></output><input type="range" id="size" min="0" max="90" step="1" value="0"></div>
       <div id="editRow" hidden>
-        <p class="hint">Drag a dot to reshape the pieces around it, or a ring to move a shape. Squares bend a wave. Select one and press Delete to remove it: a deleted dot takes its sides with it, merging the pieces around it into one; a deleted square removes its wave.</p>
-        <div class="row"><button id="delSel" disabled>Delete selected</button></div>
+        <p class="hint" id="editHint">Drag a dot to reshape the pieces around it, or a ring to move a shape. Squares bend a wave or reshape a line. Hold Shift and drag the outline of an ellipse, rectangle or closed line to resize it as a whole. Select one and press Delete to remove it: a deleted dot takes its sides with it, merging the pieces around it into one; a deleted side merges the two pieces next to it; a deleted square removes its wave or line. Merge inside turns everything within a selected ellipse, rectangle or closed line into one piece.</p>
+        <p class="hint" id="moveHint" hidden>Drag a wave, line or shape by its outline or one of its squares to move all of it, keeping its shape. It can go past the edge of the canvas; only the part on the canvas shapes the mosaic.</p>
+        <p class="hint" id="lineHint" hidden>Press where the line starts, drag, and release where it ends. Nearby corners snap onto it. An end can sit anywhere, and sticks to the canvas edge when close to it. Lines stay when you generate a new pattern.</p>
+        <p class="hint" id="freeHint" hidden>Press, draw any shape, and release. Wobbles are smoothed out; loops and sharp corners stay. Finish close to where you started to close the shape. The line follows the joints between pieces, so very small details need more pieces.</p>
+        <p class="hint" id="boxHint" hidden>Drag from one corner to the opposite one. When the width and height are nearly equal it snaps to a perfect <span id="boxKind">circle</span>. With Edit, drag its squares to reshape it, or hold Shift and drag its outline to resize it as a whole.</p>
+        <div class="row"><button id="delSel" disabled>Delete selected</button><button id="mergeIn" disabled>Merge inside</button></div>
       </div>
       </details>
     </section>
-    <section>
+    <section id="viewSec" hidden>
+      <details class="fold" data-fold="view" open><summary><h2>View</h2><svg class="chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
+      <label class="tog" for="hideVerts"><input type="checkbox" id="hideVerts" role="switch"><span>Hide naturally generated vertices</span></label>
+      <label class="tog" for="hideLineVerts"><input type="checkbox" id="hideLineVerts" role="switch"><span>Hide vertices on waves and lines</span></label>
+      <label class="tog" for="hideOutlines"><input type="checkbox" id="hideOutlines" role="switch"><span>Hide piece outlines</span></label>
+      </details>
+    </section>
+    <section id="colourSec">
       <details class="fold" data-fold="colour" open><summary><h2>Colour</h2><svg class="chev" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></summary>
       <div class="colrow">
         <input type="color" id="col" value="#1f5fc4" aria-label="Brush colour">
@@ -198,6 +228,8 @@ kbd{font:600 12px Figtree,sans-serif;border:1px solid var(--line);border-radius:
         <button data-style="tapestry" aria-pressed="false">Tapestry</button>
       </div>
       <div class="rng" id="bloomRow" hidden><label for="bloom">Bloom</label><output id="bloomO"></output><input type="range" id="bloom" min="0" max="100" step="1" value="45"></div>
+      <div class="rng"><label for="outline">Outline thickness</label><output id="outlineO"></output><input type="range" id="outline" min="0" max="400" step="10" value="100"></div>
+      <div class="rng"><label for="geoOutline">Waves and lines thickness</label><output id="geoOutlineO"></output><input type="range" id="geoOutline" min="0" max="600" step="10" value="100"></div>
       <div class="bgrow">
         <div class="bgc"><input type="color" id="blank" value="#f3f0e8"><label for="blank">Uncoloured pieces</label></div>
         <div class="bgc" id="groutBox"><input type="color" id="grout" value="#a39b8f"><label for="grout" id="groutL">Grout</label></div>
@@ -206,7 +238,7 @@ kbd{font:600 12px Figtree,sans-serif;border:1px solid var(--line);border-radius:
       </details>
     </section>
     <section>
-      <p class="hint" style="margin:0"><kbd>B</kbd> brush · <kbd>G</kbd> bucket · <kbd>E</kbd> eraser · <kbd>Ctrl Z</kbd> undo · <kbd>Ctrl Y</kbd> redo</p>
+      <p class="hint" style="margin:0"><kbd>B</kbd> brush · <kbd>G</kbd> bucket · <kbd>E</kbd> eraser · <kbd>V</kbd> edit · <kbd>M</kbd> move · <kbd>L</kbd> line · <kbd>F</kbd> free line · <kbd>O</kbd> ellipse · <kbd>R</kbd> rectangle · <kbd>Ctrl Z</kbd> undo · <kbd>Ctrl Y</kbd> redo</p>
     </section>
   </aside>
 </main>
@@ -266,6 +298,10 @@ let img = null;
 
 // Waves: smooth curves from one edge of the canvas to another through three inner points.
 // Control points per wave: [[x, y] x 5], first and last on the edge (or the rim of a round canvas).
+// Lines are drawn by hand and share the waves' list (M.waveCtl, after the generated waves) and all their
+// machinery. A straight line has just two points, its ends, which may be anywhere on the canvas. A free line has
+// free: true, any number of points, closed: true for a loop, and corners: the points where it turns sharply.
+const drawn = w => !!w.free || w.pts.length === 2;
 function makeWaves(seedStr, count, round) {
   const rng = mulberry(hashStr(seedStr + '/waves')), out = [], RC = R / 2 - 2;
   const edgePt = () => {
@@ -303,26 +339,55 @@ function toEdge(x, y, round) {
   const d = [y, R - x, R - y, x], s = d.indexOf(Math.min(...d));
   return s === 0 ? [x, 0] : s === 1 ? [R, y] : s === 2 ? [x, R] : [0, y];
 }
-// centripetal Catmull-Rom through the control points, sampled about every pixel, with arc lengths
-function waveCurve(pts, round) {
-  const P = [[2 * pts[0][0] - pts[1][0], 2 * pts[0][1] - pts[1][1]], ...pts, [2 * pts[4][0] - pts[3][0], 2 * pts[4][1] - pts[3][1]]];
+const onEdge = (p, round) => { const e = toEdge(p[0], p[1], round); return Math.hypot(e[0] - p[0], e[1] - p[1]) < 0.01; };
+// where the end of a line goes: onto the canvas edge when close to it, on either side, otherwise right there
+function lineEnd(x, y, round, s) {
+  const e = toEdge(x, y, round);
+  return Math.hypot(e[0] - x, e[1] - y) < s * 0.3 ? e : inReach(x, y);
+}
+// waves and lines may leave the canvas; their points can be put anywhere in the margin around it
+const MARGIN = R / 8;
+const inReach = (x, y) => [Math.max(6 - MARGIN, Math.min(R + MARGIN - 6, x)), Math.max(6 - MARGIN, Math.min(R + MARGIN - 6, y))];
+// how far a point lies outside the canvas (0 or less: inside)
+const beyond = (x, y, round) => round ? Math.hypot(x - R / 2, y - R / 2) - (R / 2 - 2) : Math.max(-x, -y, x - R, y - R);
+// Does this wave or line leave the canvas (by more than rounding, as rim corners sit on whole pixels), or, for a wave,
+// end inside it? Then it is taken as it is and laid only where it is on the canvas; otherwise it is kept on the canvas.
+function isLoose(w, pts, round) {
+  const far = p => beyond(p[0], p[1], round) > 2.5;
+  if (pts.some(far)) return true;
+  if (!drawn(w)) return [pts[0], pts[pts.length - 1]].some(p => beyond(p[0], p[1], round) < -2.5);
+  if (!w.free) return false;
+  const { p } = waveCurve(pts, round, w, true);
+  for (let i = 0; i < p.length; i += 2) if (beyond(p[i], p[i + 1], round) > 2.5) return true;
+  return false;
+}
+const curveOf = (w, pts) => waveCurve(pts, M.round, w, isLoose(w, pts, M.round));
+// centripetal Catmull-Rom through the control points (a straight segment when there are only two), sampled about every pixel, with arc lengths
+function waveCurve(pts, round, w, loose) {
+  const z = pts.length - 1, closed = !!(w && w.closed), corner = i => !!(w && w.corners && w.corners.includes(i)), knots = [0];
   const out = [pts[0][0], pts[0][1]];
   const kt = (a, b) => Math.max(1e-4, Math.sqrt(Math.hypot(b[0] - a[0], b[1] - a[1])));
-  for (let i = 1; i < P.length - 2; i++) {
-    const p0 = P[i - 1], p1 = P[i], p2 = P[i + 1], p3 = P[i + 2];
+  for (let i = 0; i < (closed ? z + 1 : z); i++) {
+    const e = (i + 1) % (z + 1), p1 = pts[i], p2 = pts[e], ext = (a, b) => [2 * a[0] - b[0], 2 * a[1] - b[1]];
+    const p0 = (i === 0 && !closed) || corner(i) ? ext(p1, p2) : pts[(i + z) % (z + 1)];
+    const p3 = (i === z - 1 && !closed) || corner(e) ? ext(p2, p1) : pts[(e + 1) % (z + 1)];
     const t0 = 0, t1 = t0 + kt(p0, p1), t2 = t1 + kt(p1, p2), t3 = t2 + kt(p2, p3);
     const n = Math.max(2, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) * 1.2));
     for (let j = 1; j <= n; j++) {
       const t = t1 + (t2 - t1) * j / n, L = (a, b, ta, tb) => [(tb - t) / (tb - ta) * a[0] + (t - ta) / (tb - ta) * b[0], (tb - t) / (tb - ta) * a[1] + (t - ta) / (tb - ta) * b[1]];
       const A1 = L(p0, p1, t0, t1), A2 = L(p1, p2, t1, t2), A3 = L(p2, p3, t2, t3);
       const B1 = L(A1, A2, t0, t2), B2 = L(A2, A3, t1, t3), C = L(B1, B2, t1, t2);
-      const q = j === n && i === P.length - 3 ? pts[4] : clampIn(C[0], C[1], round, 0.5);
+      const q = j === n && (w && w.free || i === z - 1) ? p2 : loose ? C : clampIn(C[0], C[1], round, 0.5);
       out.push(q[0], q[1]);
     }
+    knots.push(out.length / 2 - 1);
   }
+  return Object.assign(polyCurve(out), { knots });
+}
+// a polyline with arc lengths and a segment grid for nearest-point queries
+function polyCurve(out) {
   const p = Float64Array.from(out), n = p.length / 2, cl = new Float64Array(n);
   for (let i = 1; i < n; i++) cl[i] = cl[i - 1] + Math.hypot(p[2 * i] - p[2 * i - 2], p[2 * i + 1] - p[2 * i - 1]);
-  // segment grid for nearest-point queries
   const cells = new Map(), C = 32;
   for (let i = 0; i < n - 1; i++) {
     const c0 = Math.floor(Math.min(p[2 * i], p[2 * i + 2]) / C), c1 = Math.floor(Math.max(p[2 * i], p[2 * i + 2]) / C);
@@ -548,7 +613,15 @@ function generate(seedStr, N, shape, counts, round) {
   for (const c of C) if (c.hx !== undefined) add(c.hx, c.hy, 0, 1, 1, true);
 
   // flowing background shards
-  const nb = Math.max(0, N - S.length);
+  let nb = Math.max(0, N - S.length);
+  if (counts.fillGaps) {
+    // dense motifs can use up the whole piece count, leaving holes or a few huge pieces around them: if the space
+    // outside them would get under a third of the usual number of pieces, give it a fair share on top of the count
+    let open = 0; const q = 8;
+    for (let y = q / 2; y < R; y += q) for (let x = q / 2; x < R; x += q) if (!outC(x, y, 0) && !inside(x, y, motifs.length) && !(C.length && inC(x, y, 0))) open += q * q;
+    const usual = open / (s * s);
+    if (nb < usual / 3) nb = Math.round(usual * 0.7);
+  }
   for (let i = 0, tries = 0; i < nb && tries < nb * 40; tries++) {
     const x = rng() * R, y = rng() * R;
     if (outC(x, y, 0) || inside(x, y, motifs.length) || (C.length && inC(x, y, keepOut))) continue;
@@ -569,7 +642,7 @@ function generate(seedStr, N, shape, counts, round) {
     cellStart = cnt.slice(); cellItems = new Int32Array(n); const fill = cnt.slice();
     for (let i = 0; i < n; i++) cellItems[fill[cell[i]]++] = i;
   }
-  function nearest(x, y) {
+  function nearest(x, y, anywhere) {
     const cx = Math.floor(x / G) + 2, cy = Math.floor(y / G) + 2;
     let best = -1, bd = Infinity;
     for (let gy = Math.max(0, cy - 2); gy <= Math.min(gw - 1, cy + 2); gy++)
@@ -582,6 +655,7 @@ function generate(seedStr, N, shape, counts, round) {
           if (d < bd) { bd = d; best = i; }
         }
       }
+    if (best < 0 && anywhere) for (let i = 0; i < n; i++) { const d = (x - SX[i]) ** 2 + (y - SY[i]) ** 2; if (d < bd) { bd = d; best = i; } } // nothing close by: look everywhere
     return best;
   }
 
@@ -615,7 +689,7 @@ function generate(seedStr, N, shape, counts, round) {
   const wa = crystal ? 0 : s * 0.3, wf = 1 / (s * 1.25);
   for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
     const qx = x + .5 + wa * nz2(x * wf, y * wf), qy = y + .5 + wa * nz2(x * wf + 37.1, y * wf - 11.3);
-    lab[y * R + x] = outC(x + .5, y + .5, 0) ? OUTL : C.length && cm[y * R + x] >= 0 ? cm[y * R + x] : nearest(qx, qy);
+    lab[y * R + x] = outC(x + .5, y + .5, 0) ? OUTL : C.length && cm[y * R + x] >= 0 ? cm[y * R + x] : nearest(qx, qy, counts.fillGaps);
   }
 
   // keep each piece in one connected part; fold stray crumbs and specks into a neighbour
@@ -696,6 +770,22 @@ function fillUnder(base, isShape) {
   }
 }
 
+// spread distances from the seeded pixels over the whole canvas, in two sweeps
+function chamfer(D) {
+  const Q = 1.4142;
+  for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
+    const i = y * R + x; let v = D[i];
+    if (x > 0) v = Math.min(v, D[i - 1] + 1);
+    if (y > 0) { v = Math.min(v, D[i - R] + 1); if (x > 0) v = Math.min(v, D[i - R - 1] + Q); if (x < R - 1) v = Math.min(v, D[i - R + 1] + Q); }
+    D[i] = v;
+  }
+  for (let y = R - 1; y >= 0; y--) for (let x = R - 1; x >= 0; x--) {
+    const i = y * R + x; let v = D[i];
+    if (x < R - 1) v = Math.min(v, D[i + 1] + 1);
+    if (y < R - 1) { v = Math.min(v, D[i + R] + 1); if (x < R - 1) v = Math.min(v, D[i + R + 1] + Q); if (x > 0) v = Math.min(v, D[i + R - 1] + Q); }
+    D[i] = v;
+  }
+}
 // everything that follows from the label map: pixel lists, boxes, neighbours, joint distance
 function derive(m) {
   const { T, lab } = m;
@@ -728,22 +818,46 @@ function derive(m) {
     if (x < R - 1 && lab[i + 1] !== l) { D[i] = .5; D[i + 1] = .5; }
     if (y < R - 1 && lab[i + R] !== l) { D[i] = .5; D[i + R] = .5; }
   }
-  const Q = 1.4142;
-  for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
-    const i = y * R + x; let v = D[i];
-    if (x > 0) v = Math.min(v, D[i - 1] + 1);
-    if (y > 0) { v = Math.min(v, D[i - R] + 1); if (x > 0) v = Math.min(v, D[i - R - 1] + Q); if (x < R - 1) v = Math.min(v, D[i - R + 1] + Q); }
-    D[i] = v;
-  }
-  for (let y = R - 1; y >= 0; y--) for (let x = R - 1; x >= 0; x--) {
-    const i = y * R + x; let v = D[i];
-    if (x < R - 1) v = Math.min(v, D[i + 1] + 1);
-    if (y < R - 1) { v = Math.min(v, D[i + R] + 1); if (x < R - 1) v = Math.min(v, D[i + R + 1] + Q); if (x > 0) v = Math.min(v, D[i + R - 1] + Q); }
-    D[i] = v;
-  }
+  chamfer(D);
   const tmax = new Float32Array(T);
   for (let i = 0; i < R * R; i++) if (D[i] > tmax[lab[i]]) tmax[lab[i]] = D[i];
-  m.D = D; m.tmax = tmax;
+  m.D = D; m.tmax = tmax; m.geo = null;
+}
+// Joints along waves and lines, told apart from the rest so they can have their own thickness:
+// { DN, DG } distance to the nearest ordinary joint and to the nearest wave or line joint (null if there are none),
+// bits: 1 = that joint is on the pixel's right side, 2 = below it. min(DN, DG) is M.D.
+function geoField() {
+  if (M.geo) return M.geo;
+  const { lab, D } = M, bits = new Uint8Array(R * R);
+  let any = false;
+  const ids = new Set(); if (G) for (const p of M.wavePath || []) if (p) for (const id of p.edges) ids.add(id);
+  for (const id of ids) {
+    const e = G.E[id]; if (e.dead || isBorderEdge(e) || e.f0 === e.f1) continue;
+    // pixel sides near the edge that part its two pieces; under a shape the labels are the shape's, so none match
+    const p = e.p, pair = (a, b) => (a === e.f0 && b === e.f1) || (a === e.f1 && b === e.f0);
+    for (let j = 0; j + 3 < p.length; j += 2) {
+      const dx = p[j + 2] - p[j], dy = p[j + 3] - p[j + 1], n = Math.max(1, Math.ceil(Math.hypot(dx, dy)));
+      for (let k = 0; k <= n; k++) {
+        const cx = Math.floor(p[j] + dx * k / n), cy = Math.floor(p[j + 1] + dy * k / n);
+        for (let y = Math.max(0, cy - 2); y <= Math.min(R - 1, cy + 2); y++) for (let x = Math.max(0, cx - 2); x <= Math.min(R - 1, cx + 2); x++) {
+          const i = y * R + x, l = lab[i];
+          if (l !== e.f0 && l !== e.f1) continue;
+          if (x < R - 1 && pair(l, lab[i + 1])) { bits[i] |= 1; any = true; }
+          if (y < R - 1 && pair(l, lab[i + R])) { bits[i] |= 2; any = true; }
+        }
+      }
+    }
+  }
+  if (!any) return (M.geo = { DN: D, DG: null, bits });
+  const DN = new Float32Array(R * R).fill(1e9), DG = new Float32Array(R * R).fill(1e9);
+  for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
+    const i = y * R + x, l = lab[i];
+    if (x === 0 || y === 0 || x === R - 1 || y === R - 1) DN[i] = .5;
+    if (x < R - 1 && lab[i + 1] !== l) { const F = bits[i] & 1 ? DG : DN; F[i] = .5; F[i + 1] = .5; }
+    if (y < R - 1 && lab[i + R] !== l) { const F = bits[i] & 2 ? DG : DN; F[i] = .5; F[i + R] = .5; }
+  }
+  chamfer(DN); chamfer(DG);
+  return (M.geo = { DN, DG, bits });
 }
 
 /* ---------- pattern editing ---------- */
@@ -1026,21 +1140,38 @@ function opMerge(v) {
   const V0 = G.V[v];
   if (V0.dead) return { err: 'That point is gone' };
   if (isCorner(V0)) return { err: 'The corners of the square stay put' };
-  if (G.waveV && G.waveV.has(v)) return { err: 'This corner follows a wave — drag or delete the wave’s squares instead' };
+  if (G.waveV && G.waveV.has(v)) { const n = riderName(v); return { err: `This corner follows a ${n} — drag or delete the ${n}’s squares instead` }; }
   const inner = V0.e.filter(id => !isBorderEdge(G.E[id]));
   const F = new Set(); for (const id of inner) { F.add(G.E[id].f0); F.add(G.E[id].f1); }
   if (F.size < 2) return { err: 'Nothing to merge here' };
-  const area = new Map([...F].map(f => [f, 0]));
-  let bx0 = R, by0 = R, bx1 = 0, by1 = 0;
-  for (const f of F) for (const id of G.FE[f]) { const p = G.E[id].p; for (let i = 0; i < p.length; i += 2) { bx0 = Math.min(bx0, p[i]); bx1 = Math.max(bx1, p[i]); by0 = Math.min(by0, p[i + 1]); by1 = Math.max(by1, p[i + 1]); } }
-  for (let y = Math.max(0, Math.floor(by0)); y < Math.min(R, Math.ceil(by1)); y++) for (let x = Math.max(0, Math.floor(bx0)); x < Math.min(R, Math.ceil(bx1)); x++) { const l = M.base[y * R + x]; if (area.has(l)) area.set(l, area.get(l) + 1); }
-  let keep = -1; for (const [f, a] of area) if (keep < 0 || a > area.get(keep)) keep = f;
+  return joinPieces([F], v, ['vd', v]);
+}
+// remove sides, joining the pieces on either side of each. Waves, lines and the canvas edge stay, and so does a side
+// without which a line would have the same piece all round it and vanish.
+function opRemoveSides(ids) {
+  const group = new Map(), of = f => group.get(f) || new Set([f]), onLine = id => !!G.waveE && G.waveE.has(id);
+  for (const id of ids) {
+    const e = G.E[id]; if (!e || e.dead || isBorderEdge(e) || onLine(id)) continue;
+    let A = of(e.f0), B = of(e.f1); if (A.has(e.f1)) continue;
+    if (A.size > B.size) [A, B] = [B, A];
+    if ([...A].some(f => [...G.FE[f]].some(i => onLine(i) && (B.has(G.E[i].f0) || B.has(G.E[i].f1))))) continue;
+    for (const f of A) B.add(f);
+    for (const f of B) group.set(f, B);
+  }
+  const groups = [...new Set(group.values())]; if (!groups.length) return null;
+  const res = joinPieces(groups, -1, ['m', ...ids]); return res.err ? null : res;
+}
+// make each group of pieces one piece; v: a vertex going with them, or -1
+function joinPieces(groups, v, cmd) {
   const E2 = new Map(), V2 = new Map();
   const getE = id => { if (!E2.has(id)) E2.set(id, { ...G.E[id] }); return E2.get(id); };
   const getV = id => { if (!V2.has(id)) V2.set(id, { ...G.V[id], e: G.V[id].e.slice() }); return V2.get(id); };
-  getV(v);
-  for (const f of F) if (f !== keep) for (const id of G.FE[f]) { const r = getE(id); if (r.f0 === f) r.f0 = keep; if (r.f1 === f) r.f1 = keep; }
-  if (G.waveE) for (const [id, r] of E2) if (r.f0 === r.f1 && G.waveE.has(id)) return { err: 'That would break a wave' };
+  if (v >= 0) getV(v);
+  for (const F of groups) {
+    const keep = largest(F);
+    for (const f of F) if (f !== keep) for (const id of G.FE[f]) { const r = getE(id); if (r.f0 === f) r.f0 = keep; if (r.f1 === f) r.f1 = keep; }
+  }
+  if (G.waveE) for (const [id, r] of E2) if (r.f0 === r.f1 && G.waveE.has(id)) return { err: 'That would break a wave or line' };
   for (const [id, r] of E2) if (r.f0 === r.f1 && !r.dead) { // now inside the merged piece
     r.dead = true;
     for (const w of [r.a, r.b]) { const vr = getV(w); vr.e = vr.e.filter(x => x !== id); }
@@ -1063,7 +1194,16 @@ function opMerge(v) {
   const before = grab(vids, eids, []);
   const after = { V: vids.map(id => [id, V2.get(id)]), E: eids.map(id => [id, E2.get(id)]), S: [] };
   applyState(after);
-  return { before, after, cmd: ['vd', v] };
+  return { before, after, cmd };
+}
+// the piece that covers most
+function largest(F) {
+  const area = new Map([...F].map(f => [f, 0]));
+  let bx0 = R, by0 = R, bx1 = 0, by1 = 0;
+  for (const f of F) for (const id of G.FE[f]) { const p = G.E[id].p; for (let i = 0; i < p.length; i += 2) { bx0 = Math.min(bx0, p[i]); bx1 = Math.max(bx1, p[i]); by0 = Math.min(by0, p[i + 1]); by1 = Math.max(by1, p[i + 1]); } }
+  for (let y = Math.max(0, Math.floor(by0)); y < Math.min(R, Math.ceil(by1)); y++) for (let x = Math.max(0, Math.floor(bx0)); x < Math.min(R, Math.ceil(bx1)); x++) { const l = M.base[y * R + x]; if (area.has(l)) area.set(l, area.get(l) + 1); }
+  let keep = -1; for (const [f, a] of area) if (keep < 0 || a > area.get(keep)) keep = f;
+  return keep;
 }
 function shapeFits(k, x, y) {
   const q = M.shapes[k], r = q.g.r;
@@ -1087,10 +1227,14 @@ function opDeleteShape(k) {
 function runCmd(c) {
   if (c[0] === 'v') return opMoveVertex(c[1], c[2], c[3]);
   if (c[0] === 'vd') { const r = opMerge(c[1]); return r && !r.err ? r : null; }
+  if (c[0] === 'm') return opRemoveSides(c.slice(1));
   if (c[0] === 's') return opMoveShape(c[1], c[2], c[3]);
   if (c[0] === 'sd') return opDeleteShape(c[1]);
   return null;
 }
+// what a corner in G.waveV rides on
+const ridesLine = v => { const w = M.waveCtl[G.waveV.get(v)]; return !!w && drawn(w); };
+const riderName = v => ridesLine(v) ? 'line' : 'wave';
 function ensureGraph() { if (!G) { buildGraph(); applyWaves(); applyBreaks(); } }
 // vertex breaks: a share of the inner corners, picked at random from the seed, are deleted as if by hand,
 // merging the pieces around each into one larger piece. Applied after the waves, before the user's edits.
@@ -1098,41 +1242,250 @@ function applyBreaks() {
   const pct = M.breaks || 0; if (!pct) return;
   const rng = mulberry(hashStr(M.seed + '/breaks'));
   const pool = [];
-  G.V.forEach((v, i) => { if (!v.dead && !v.e.some(id => isBorderEdge(G.E[id])) && !(G.waveV && G.waveV.has(i))) pool.push(i); });
+  G.V.forEach((v, i) => { if (!v.dead && !v.e.some(id => isBorderEdge(G.E[id])) && !(G.waveV && G.waveV.has(i) && !ridesLine(i))) pool.push(i); });
   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
   const K = Math.round(pool.length * pct / 100);
   for (let i = 0, made = 0; i < pool.length && made < K; i++) {
     const v = pool[i]; if (G.V[v].dead) continue;
+    if (G.waveV && G.waveV.has(v)) { made++; continue; } // on a line: spared, without shifting the breaks elsewhere
     const r = opMerge(v); if (!r.err) made++;
   }
 }
-// --- waves on the graph ---
-// For each live wave: the chain of joints that best follows it (Dijkstra in a band around the curve),
+// --- waves and lines on the graph ---
+// For each live wave or line: the chain of joints that best follows it (Dijkstra in a band around the curve),
 // then each corner on the chain slides onto the curve and the chain's sides take the curve's shape.
 // Only positions and shapes change, never ids, so user edits replay on top unchanged.
 function applyWaves() {
-  G.waveV = new Map(); G.waveE = new Map(); M.wavePath = []; M.waveEff = []; M.waveCurves = [];
+  G.waveV = new Map(); G.waveE = new Map(); G.arc = new Map(); M.wavePath = []; M.waveEff = []; M.waveCurves = [];
   (M.waveCtl || []).forEach((w, k) => {
     M.wavePath[k] = null; M.waveEff[k] = null; M.waveCurves[k] = null;
     if (!w.alive) return;
     // the ends snap to the nearest vertex on the canvas edge
     const edgeV = [];
     G.V.forEach((v, i) => { if (!v.dead && v.e.some(id => isBorderEdge(G.E[id]))) edgeV.push(i); });
+    if (isLoose(w, w.pts, M.round)) { layLoose(w, k, edgeV); return; }
+    if (w.free) { layFree(w, k, edgeV); return; }
     const nearestEdgeV = ([x, y]) => { let b = -1, bd = Infinity; for (const i of edgeV) { const d = Math.hypot(G.V[i].x - x, G.V[i].y - y); if (d < bd) { bd = d; b = i; } } return b; };
-    const va = nearestEdgeV(w.pts[0]), vb = nearestEdgeV(w.pts[4]);
-    if (va < 0 || vb < 0 || va === vb) return;
-    const pts = w.pts.map(p => p.slice()); pts[0] = [G.V[va].x, G.V[va].y]; pts[4] = [G.V[vb].x, G.V[vb].y];
+    const pts = w.pts.map(p => p.slice()), z = pts.length - 1;
+    let va, vb, freeA = false, freeB = false;
+    if (drawn(w)) {
+      const a = lineEndV(pts[0], edgeV, -1), b = lineEndV(pts[1], edgeV, a.v);
+      va = a.v; vb = b.v; freeA = a.free; freeB = b.free; pts[0] = a.at; pts[1] = b.at;
+      if (va < 0 || vb < 0) return;
+    } else {
+      va = nearestEdgeV(pts[0]); vb = nearestEdgeV(pts[z]);
+      if (va < 0 || vb < 0 || va === vb) return;
+      pts[0] = [G.V[va].x, G.V[va].y]; pts[z] = [G.V[vb].x, G.V[vb].y];
+    }
     const W = waveCurve(pts, M.round);
     M.waveEff[k] = pts; M.waveCurves[k] = W;
-    let path = null;
-    for (const band of [1.5, 3]) { path = wavePath(W, va, vb, M.s * band); if (path) break; }
-    if (!path) return;
-    snapChain(W, path, k);
-    M.wavePath[k] = path;
-    const on = new Set(path.on); // only corners really on the curve follow it (and are locked)
-    for (const v of on) if (!G.waveV.has(v)) G.waveV.set(v, k);
-    for (const e of path.edges) { const E = G.E[e]; if (!G.waveE.has(e) && G.waveV.has(E.a) && G.waveV.has(E.b)) G.waveE.set(e, k); }
+    M.wavePath[k] = layCurve(W, k, va, vb, freeA, freeB);
   });
+}
+// lay one curve between two vertices and lock what ends up on it
+function layCurve(W, k, va, vb, freeA, freeB, bands = [1.5, 3]) {
+  let path = null;
+  for (const band of bands) { path = wavePath(W, va, vb, M.s * band); if (path) break; }
+  if (!path) return null;
+  path.freeA = freeA; path.freeB = freeB;
+  snapChain(W, path, k);
+  tidyCrossings(W, path);
+  const on = new Set(path.on); // only corners really on the curve follow it (and are locked)
+  for (const v of on) if (!G.waveV.has(v)) G.waveV.set(v, k);
+  path.edges.forEach((e, i) => {
+    const E = G.E[e]; if (G.waveE.has(e) || !G.waveV.has(E.a) || !G.waveV.has(E.b)) return;
+    G.waveE.set(e, k); G.arc.set(e, { W, u: path.verts[i], v: path.verts[i + 1], su: path.s[i], sv: path.s[i + 1] });
+  });
+  return path;
+}
+// A free line may loop and cross itself, where the cheapest chain between its ends would take a shortcut. So it is
+// laid in sections that each turn by no more than about a right angle, every one starting where the last one ended.
+function layFree(w, k, edgeV) {
+  const pts = w.pts.map(p => p.slice()), z = pts.length - 1;
+  const mid = (p, skip) => lineEndV(p, edgeV, skip, true);
+  const A = w.closed ? mid(pts[0], -1) : lineEndV(pts[0], edgeV, -1);
+  const B = w.closed ? A : lineEndV(pts[z], edgeV, A.v);
+  if (A.v < 0 || B.v < 0) return;
+  pts[0] = A.at.slice(); if (!w.closed) pts[z] = B.at.slice();
+  const W = waveCurve(pts, M.round, w);
+  M.waveEff[k] = pts; M.waveCurves[k] = W;
+  const all = laySections(W, (w.corners || []).map(i => W.cl[W.knots[i]]), A, B, k, edgeV, w.closed);
+  if (all.edges.length) M.wavePath[k] = all;
+}
+// Something that leaves the canvas: each stretch on the canvas is laid by itself, from edge to edge or to a real end.
+function layLoose(w, k, edgeV) {
+  const pts = w.pts.map(p => p.slice()), z = pts.length - 1, ends = [null, null];
+  if (!w.closed) [0, z].forEach((i, j) => { // ends on the canvas are placed like those of any line
+    if (beyond(pts[i][0], pts[i][1], M.round) > 2.5) return;
+    ends[j] = lineEndV(pts[i], edgeV, j && ends[0] ? ends[0].v : -1); pts[i] = ends[j].at.slice();
+  });
+  const W = waveCurve(pts, M.round, w, true), sharp = (w.corners || []).map(i => W.cl[W.knots[i]]);
+  M.waveEff[k] = pts; M.waveCurves[k] = W;
+  const all = { verts: [], edges: [], on: [] };
+  for (const run of insideRuns(W, w.closed)) {
+    let p = waveSub(W, run.a, Math.min(run.b, W.len));
+    if (run.b > W.len) p = Float64Array.from([...p, ...waveSub(W, 0, run.b - W.len)]); // round past the start of a closed line
+    let C = polyCurve(p); if (C.len < M.s * 0.5) continue;
+    const place = (end, i, skip) => {
+      if (end) return end;
+      const at = toEdge(p[i], p[i + 1], M.round), e = lineEndV(at, edgeV, skip);
+      return e.v >= 0 && opMoveVertex(e.v, at[0], at[1]) ? { ...e, at: [G.V[e.v].x, G.V[e.v].y] } : e; // slide the edge's vertex to where the line leaves
+    };
+    const A = place(run.a === 0 && !w.closed ? ends[0] : null, 0, ends[1] ? ends[1].v : -1), B = place(run.b === W.len && !w.closed ? ends[1] : null, p.length - 2, A.v);
+    if (A.v < 0 || B.v < 0 || A.v === B.v) continue;
+    // bend just the last bit towards a vertex that could not come all the way
+    const reach = Math.min(M.s * 1.5, C.len / 2), n = p.length;
+    const da = [A.at[0] - p[0], A.at[1] - p[1]], db = [B.at[0] - p[n - 2], B.at[1] - p[n - 1]], q = p.slice();
+    for (let i = 0; i < n; i += 2) {
+      const f = 1 - smooth(0, reach, C.cl[i / 2]), g = 1 - smooth(0, reach, C.len - C.cl[i / 2]);
+      q[i] += da[0] * f + db[0] * g; q[i + 1] += da[1] * f + db[1] * g;
+    }
+    C = polyCurve(q);
+    const corners = [...sharp, ...sharp.map(c => c + W.len)].filter(c => c > run.a && c < run.b).map(c => c - run.a);
+    const got = laySections(C, corners, A, B, k, edgeV, false);
+    for (const key of ['verts', 'edges', 'on']) all[key].push(...got[key]);
+  }
+  if (all.edges.length) M.wavePath[k] = all;
+}
+// the stretches of a curve on the canvas, as arc lengths { a, b }; on a closed curve b may run on past its full length
+function insideRuns(W, closed) {
+  const out = i => beyond(W.p[2 * i], W.p[2 * i + 1], M.round) > 0, runs = [];
+  const crossing = i => { // between samples i and i + 1
+    let lo = 0, hi = 1; const was = out(i), x = t => W.p[2 * i] + (W.p[2 * i + 2] - W.p[2 * i]) * t, y = t => W.p[2 * i + 1] + (W.p[2 * i + 3] - W.p[2 * i + 1]) * t;
+    for (let k = 0; k < 20; k++) { const m = (lo + hi) / 2; if ((beyond(x(m), y(m), M.round) > 0) === was) lo = m; else hi = m; }
+    return W.cl[i] + (W.cl[i + 1] - W.cl[i]) * lo;
+  };
+  let a = out(0) ? null : 0;
+  for (let i = 0; i < W.n - 1; i++) {
+    if (out(i) === out(i + 1)) continue;
+    if (a === null) a = crossing(i); else { runs.push({ a, b: crossing(i) }); a = null; }
+  }
+  if (a !== null) runs.push({ a, b: W.len });
+  if (closed && runs.length > 1 && runs[0].a === 0 && runs[runs.length - 1].b === W.len) { const first = runs.shift(); runs[runs.length - 1].b = W.len + first.b; }
+  return runs;
+}
+// lay a curve from A to B (as given by lineEndV) in sections; sharp: arc lengths of its corners
+function laySections(W, sharp, A, B, k, edgeV, closed) {
+  const mid = (p, skip) => lineEndV(p, edgeV, skip, true);
+  // where the sections meet
+  const least = Math.min(M.s * 0.9, W.len / 3), cuts = [0];
+  const stops = [...new Set(sharp)].sort((a, b) => a - b), step = 4;
+  let head = null, turn = 0, lo = 0, hi = 0;
+  const cut = at => { if (at - cuts[cuts.length - 1] >= least && W.len - at >= least) cuts.push(at); head = null; turn = lo = hi = 0; };
+  for (let at = 0; at + step <= W.len; at += step) {
+    while (stops.length && stops[0] <= at + step / 2) { const c = stops.shift(); if (c > 0) cut(c); }
+    const a = waveAt(W, at), b = waveAt(W, at + step), h = Math.atan2(b.y - a.y, b.x - a.x);
+    if (head !== null) { turn += Math.atan2(Math.sin(h - head), Math.cos(h - head)); lo = Math.min(lo, turn); hi = Math.max(hi, turn); }
+    head = h;
+    if (hi - lo > 1.65 && at - cuts[cuts.length - 1] >= least) cut(at);
+  }
+  if (closed && cuts.length < 3) cuts.splice(1, cuts.length, W.len / 3, W.len * 2 / 3);
+  cuts.push(W.len);
+  const all = { verts: [], edges: [], on: [] };
+  let from = A, last = 0, failed = 0;
+  for (let i = 1; i < cuts.length; i++) {
+    const end = i === cuts.length - 1, q = waveAt(W, cuts[i]), to = end ? B : mid([q.x, q.y], from.v);
+    if (to.v < 0 || to.v === from.v) continue; // nothing to lay here: the next section starts from the same corner
+    const C = polyCurve(mapPts(waveSub(W, last, cuts[i]), from.at[0], from.at[1], to.at[0], to.at[1]));
+    const path = layCurve(C, k, from.v, to.v, from.free && !G.waveV.has(from.v), to.free && !G.waveV.has(to.v), [1.5, 3, 6]);
+    if (!path && !end && ++failed < 2) continue; // try again together with the next section; if that fails too, go on from there
+    failed = 0;
+    if (path) { for (const key of ['verts', 'edges', 'on']) all[key].push(...path[key]); }
+    from = to; last = cuts[i];
+  }
+  return all;
+}
+// the stretch of a curve between two arc lengths in either direction, fitted to the given ends
+function fitSub(W, sa, sb, A, B) {
+  let p = waveSub(W, Math.min(sa, sb), Math.max(sa, sb));
+  if (sa > sb) { const q = new Float64Array(p.length); for (let i = 0; i < p.length; i += 2) { q[i] = p[p.length - 2 - i]; q[i + 1] = p[p.length - 1 - i]; } p = q; }
+  return mapPts(p, A[0], A[1], B[0], B[1]);
+}
+// where two curves cross, as arc lengths on the second, within the given stretches
+function curveCross(W, a0, a1, W0, b0, b1) {
+  const i0 = waveAt(W, a0).i, i1 = waveAt(W, a1).i, j0 = waveAt(W0, b0).i, j1 = waveAt(W0, b1).i, P = W.p, Q = W0.p, out = [];
+  for (let i = i0; i <= i1 && i < W.n - 1; i++) for (let j = j0; j <= j1 && j < W0.n - 1; j++) {
+    const ax = P[2 * i], ay = P[2 * i + 1], ux = P[2 * i + 2] - ax, uy = P[2 * i + 3] - ay, cx = Q[2 * j], cy = Q[2 * j + 1], vx = Q[2 * j + 2] - cx, vy = Q[2 * j + 3] - cy;
+    const d = ux * vy - uy * vx; if (Math.abs(d) < 1e-12) continue;
+    const t = ((cx - ax) * vy - (cy - ay) * vx) / d, q = ((cx - ax) * uy - (cy - ay) * ux) / d;
+    if (t >= 0 && t <= 1 && q >= 0 && q <= 1) out.push(W0.cl[j] + q * (W0.cl[j + 1] - W0.cl[j]));
+  }
+  return out;
+}
+// Most corners join only three sides, so a curve crossing an earlier one has to run along it for a side or more, which
+// shows as a jog. Slide the corners of that shared stretch along the earlier curve, close together where the two cross.
+function tidyCrossings(W, path) {
+  const { verts, edges, s } = path, m = edges.length, onPath = new Map(edges.map((id, i) => [id, i]));
+  for (let a = 1; a < m; a++) {
+    const first = G.arc.get(edges[a]); if (!first || G.arc.has(edges[a - 1])) continue;
+    let b = a; while (b < m && G.arc.has(edges[b]) && G.arc.get(edges[b]).W === first.W) b++;
+    if (b >= m || G.arc.has(edges[b])) continue; // ends on the other curve, or meets a third one
+    const W0 = first.W, run = verts.slice(a, b + 1), at = new Map();
+    for (let i = a; i < b; i++) { const c = G.arc.get(edges[i]); at.set(c.u, c.su); at.set(c.v, c.sv); }
+    // the corners may only follow this one curve, between its next corners on either side
+    let low = Infinity, high = -Infinity, ok = true;
+    for (const v of run) {
+      const q = at.get(v); low = Math.min(low, q); high = Math.max(high, q);
+      if (onBorder(G.V[v]) || G.V[v].e.some(id => isBorderEdge(G.E[id]))) ok = false;
+      let own = 0;
+      for (const id of G.V[v].e) { const c = G.arc.get(id); if (!c) continue; own++; if (c.W !== W0 || Math.abs((c.u === v ? c.su : c.sv) - q) > 0.01) ok = false; }
+      if (own !== 2) ok = false;
+    }
+    if (!ok) { a = b; continue; }
+    let lo = low, hi = high;
+    for (const v of run) for (const id of G.V[v].e) { const c = G.arc.get(id); if (c) { lo = Math.min(lo, c.su, c.sv); hi = Math.max(hi, c.su, c.sv); } }
+    const pad = M.s * 1.5, X = curveCross(W, s[a] - pad, s[b] + pad, W0, low - pad, high + pad);
+    if (!X.length) { a = b; continue; } // they only touch
+    const centre = (low + high) / 2, x = X.reduce((p, q) => Math.abs(q - centre) < Math.abs(p - centre) ? q : p);
+    const order = [...run].sort((p, q) => at.get(p) - at.get(q)), n = order.length;
+    const ids = new Set(); for (const v of run) for (const id of G.V[v].e) ids.add(id);
+    const attempt = (t, gap, chord) => {
+      const half = gap * (n - 1) / 2, c = Math.max(lo + 2 + half, Math.min(hi - 2 - half, x)); if (lo + 2 + half > hi - 2 - half) return false;
+      const q = new Map(order.map((v, i) => [v, at.get(v) + (c - half + i * gap - at.get(v)) * t]));
+      const pos = v => { if (!q.has(v)) return [G.V[v].x, G.V[v].y]; const p = waveAt(W0, q.get(v)); return [p.x, p.y]; };
+      const along = new Map(); for (let i = a; i <= b; i++) { const p = pos(verts[i]), w = waveNear(W, p[0], p[1], M.s * 4); along.set(i, w ? w.s : s[i]); }
+      const em = new Map();
+      for (const id of ids) {
+        const e = G.E[id], A = pos(e.a), B = pos(e.b), arc = G.arc.get(id), i = onPath.get(id);
+        if (arc) { const sOf = v => q.has(v) ? q.get(v) : v === arc.u ? arc.su : arc.sv; em.set(id, fitSub(W0, sOf(e.a), sOf(e.b), A, B)); }
+        else if (i !== undefined) { const sOf = v => { const j = v === verts[i] ? i : i + 1; return along.has(j) ? along.get(j) : s[j]; }; em.set(id, fitSub(W, sOf(e.a), sOf(e.b), A, B)); }
+        else em.set(id, chord ? Float64Array.from([...A, ...B]) : mapPts(e.sm ? e.p : smoothPts(e.p), A[0], A[1], B[0], B[1]));
+      }
+      if (crosses(em, ids) || run.some(v => { const p = pos(v); return !vertexClear(p[0], p[1], ids); })) return false;
+      const after = grab(run, [...ids], []);
+      for (const [v, rec] of after.V) [rec.x, rec.y] = pos(v);
+      for (const [id, rec] of after.E) { rec.p = em.get(id); rec.sm = true; }
+      applyState(after);
+      for (const id of ids) { const arc = G.arc.get(id); if (!arc) continue; if (q.has(arc.u)) arc.su = q.get(arc.u); if (q.has(arc.v)) arc.sv = q.get(arc.v); }
+      for (const [v, w] of q) at.set(v, w);
+      for (const [i, w] of along) s[i] = w;
+      return true;
+    };
+    for (let pass = 0; pass < 3; pass++) {
+      let done = 0;
+      search: for (const t of [1, 0.75, 0.5, 0.25]) for (const gap of [1.5, 2.5, 4]) for (const chord of [false, true]) if (attempt(t, gap, chord)) { done = t; break search; }
+      if (!done || done === 1) break;
+    }
+    a = b;
+  }
+}
+// the vertex that ends a line at p: { v, at, free }. On the canvas edge the line goes to the vertex, as waves do.
+// Elsewhere the vertex is free to come to the line's end, unless one already on a wave or line is right there to join.
+// With within set, p is a point along a free line rather than its end, and the canvas edge has no pull on it.
+function lineEndV(p, edgeV, skip, within) {
+  if (!within) p = lineEnd(p[0], p[1], M.round, M.s);
+  const near = (ids, reach) => { let b = -1, bd = reach; for (const i of ids) { if (i === skip) continue; const d = Math.hypot(G.V[i].x - p[0], G.V[i].y - p[1]); if (d < bd) { bd = d; b = i; } } return b; };
+  const at = v => v < 0 ? p : [G.V[v].x, G.V[v].y];
+  if (!within && onEdge(p, M.round)) { const v = near(edgeV.filter(i => !isCorner(G.V[i])), Infinity); return { v, at: at(v), free: false }; }
+  const j = near(G.waveV.keys(), M.s * 0.35);
+  if (j >= 0) return { v: j, at: at(j), free: false };
+  const edge = new Set(edgeV), inner = [];
+  G.V.forEach((v, i) => { if (!v.dead && !edge.has(i) && !G.waveV.has(i)) inner.push(i); });
+  // the nearest vertex that can get there without lines crossing; failing that, the nearest, moved as far as it goes
+  const d2 = i => (G.V[i].x - p[0]) ** 2 + (G.V[i].y - p[1]) ** 2;
+  const close = inner.filter(i => i !== skip).sort((a, b) => d2(a) - d2(b)).slice(0, 8);
+  const v = close.find(i => opMoveVertex(i, p[0], p[1]));
+  return { v: v === undefined ? (close.length ? close[0] : -1) : v, at: p, free: true };
 }
 function wavePath(W, va, vb, band) {
   const dist = new Map(); // vertex -> distance to the curve, for vertices in the band
@@ -1173,7 +1526,7 @@ function snapChain(W, path, k) {
   const { verts, edges } = path, m = verts.length - 1;
   // arc length of each corner along the wave, kept strictly increasing
   const s = verts.map((v, i) => i === 0 ? 0 : i === m ? W.len : (waveNear(W, G.V[v].x, G.V[v].y, M.s * 4) || { s: W.len * i / m }).s);
-  const pinned = i => i === 0 || i === m || G.waveV.has(verts[i]);
+  const pinned = i => (i === 0 && !path.freeA) || (i === m && !path.freeB) || G.waveV.has(verts[i]);
   // neighbouring corners at least a few pixels apart along the curve, or they crowd each other off it
   const sp = Math.min(5, W.len / (m + 1) * 0.6);
   for (let i = 1; i < m; i++) s[i] = Math.max(s[i], s[i - 1] + sp);
@@ -1231,7 +1584,7 @@ function snapChain(W, path, k) {
   // several passes: a corner blocked early may get through once its neighbours have moved
   for (let pass = 0; pass < 5; pass++) {
     let changed = false;
-    for (let i = 1; i < m; i++) {
+    for (let i = 0; i <= m; i++) {
       if (pinned(i) || gap(i) < 0.5) continue;
       let ok = trySnap(i, 1, true) || trySnap(i, 1, false);
       if (!ok && pass > 0 && nudge(i)) { changed = true; ok = trySnap(i, 1, true) || trySnap(i, 1, false); }
@@ -1240,7 +1593,7 @@ function snapChain(W, path, k) {
     }
     if (!changed) break;
   }
-  for (let i = 1; i < m; i++) if (!pinned(i) && gap(i) >= 0.5) trySnap(i, 0, true); // at least bend its sides
+  for (let i = 0; i <= m; i++) if (!pinned(i) && gap(i) >= 0.5) trySnap(i, 0, true); // at least bend its sides
   // a last pass so every side of the chain follows the curve
   for (const id of edges) {
     if (G.waveE.has(id)) continue; // shared with an earlier wave where the two cross: that one shapes it
@@ -1248,9 +1601,10 @@ function snapChain(W, path, k) {
     if (!crosses(em, new Set([id]))) { const after = grab([], [id], []); after.E[0][1].p = p; after.E[0][1].sm = true; applyState(after); }
   }
   // the corners really on the curve (ends and crossing points included)
-  path.on = verts.filter((v, i) => i === 0 || i === m || G.waveV.has(v) || gap(i) < 0.75);
+  path.s = s;
+  path.on = verts.filter((v, i) => pinned(i) || gap(i) < 0.75);
 }
-// rebuild the whole pattern from the generated pieces: waves first, then the user's edits on top
+// rebuild the whole pattern from the generated pieces: waves and lines first, then the user's edits on top
 function rebuildPattern() {
   M.base.set(M.base0);
   M.shapes.forEach((q, k) => { const o = M.shapes0[k]; q.sp = { ...o.sp }; q.g = buildShape(q.sp); q.alive = true; });
@@ -1258,7 +1612,7 @@ function rebuildPattern() {
   for (const c of edits) runCmd(c); // a command that no longer fits is skipped but kept, so undo stays in step
   for (const st2 of [undoS, redoS]) for (const op of st2) if (op.geo) op.replay = true;
 }
-const cloneWaves = w => w.map(q => ({ pts: q.pts.map(p => p.slice()), alive: q.alive }));
+const cloneWaves = w => w.map(q => ({ pts: q.pts.map(p => p.slice()), alive: q.alive, ...(q.free ? { free: true, closed: !!q.closed, corners: [...(q.corners || [])] } : {}) }));
 
 
 /* ---------- surface styles ---------- */
@@ -1291,10 +1645,18 @@ function tapestry() {
     kept.forEach(([t, w], k) => { ct[c * TK + k] = t; cw[c * TK + k] = w / ks; });
     cn[c] = kept.length;
   }
-  // outline on one side of each boundary only, so outlines are a single stitch wide
+  // outline on one side of each boundary only, so outlines are a single stitch wide (1: ordinary, 2: wave or line)
+  const { bits } = geoField();
+  const kind = (cx, cy, right) => { // does the way to the next stitch's centre cross a wave or line joint?
+    const c = cy * C + cx; if (M.isShape[cl[c]] || M.isShape[cl[right ? c + 1 : c + C]]) return 1; // a shape's own outline
+    const i = Math.min(R - 1, cy * STITCH + h) * R + Math.min(R - 1, cx * STITCH + h);
+    for (let k = 0; k < STITCH; k++) if (right ? bits[i + k] & 1 : bits[i + k * R] & 2) return 2;
+    return 1;
+  };
   for (let cy = 0; cy < C; cy++) for (let cx = 0; cx < C; cx++) {
     const c = cy * C + cx, l = cl[c];
-    seam[c] = (cx < C - 1 && cl[c + 1] !== l) || (cy < C - 1 && cl[c + C] !== l) ? 1 : 0;
+    if (cx < C - 1 && cl[c + 1] !== l) seam[c] |= kind(cx, cy, true);
+    if (cy < C - 1 && cl[c + C] !== l) seam[c] |= kind(cx, cy, false);
   }
   const tStart = new Int32Array(T + 1);
   for (let c = 0; c < C * C; c++) for (let k = 0; k < cn[c]; k++) tStart[ct[c * TK + k] + 1]++;
@@ -1343,9 +1705,36 @@ function paintCell(tp, c) {
     d[o + 3] = tp.cl[c] === M.out ? 0 : 255; // a round canvas ends on whole stitches
   }
 }
+// tapestry outlines come in whole stitches: each kind of seam widened to its own number of them
+const stitches = pct => Math.round(pct / 100);
+function wideSeams(tp) {
+  const { C, cl, seam } = tp, out = new Uint8Array(C * C);
+  for (const [bit, n] of [[1, stitches(st.outline)], [2, stitches(st.geoOutline)]]) {
+    const lo = -Math.floor((n - 1) / 2);
+    for (let cy = 0; cy < C; cy++) for (let cx = 0; cx < C; cx++) {
+      if (!(seam[cy * C + cx] & bit)) continue;
+      for (let y = Math.max(0, cy + lo); y < Math.min(C, cy + lo + n); y++) for (let x = Math.max(0, cx + lo); x < Math.min(C, cx + lo + n); x++) {
+        const c = y * C + x; if (bit === 1 || !M.isShape[cl[c]]) out[c] = 1; // waves and lines pass under shapes
+      }
+    }
+  }
+  return out;
+}
+let shadeD = null; // scratch: distances adjusted for the wave and line thickness
 function shade(style) {
-  const { D, lab, grain, tex, tmax, sheen, gwid, bev, AL, SH, SP, GN, GL } = M;
-  const glass = style === 'glass', ww = Math.max(1.05, gwid * 0.68);
+  const { lab, grain, tex, sheen, gwid, bev, AL, SH, SP, GN, GL } = M;
+  const glass = style === 'glass', wide = pct => pct ? (glass ? Math.max(1.05, gwid * 0.68) : gwid) * (pct / 100) : -0.2; // -0.2: no joint at all
+  const w1 = wide(st.outline), w2 = wide(st.geoOutline), { DN, DG } = geoField(), own = DG && w1 !== w2, dw = w1 - w2;
+  // D: distance to the nearest joint, shifted near waves and lines so that every joint ends at w1
+  let D = M.D, tmax = M.tmax;
+  if (own && style !== 'tapestry') {
+    D = shadeD = shadeD || new Float32Array(R * R); tmax = new Float32Array(M.T);
+    for (let i = 0; i < R * R; i++) {
+      const l = lab[i], v = M.isShape[l] ? DN[i] : Math.min(DN[i], DG[i] + dw); // waves and lines pass under shapes
+      D[i] = v; if (v > tmax[l]) tmax[l] = v;
+    }
+  }
+  const seams = style === 'tapestry' ? wideSeams(tapestry()) : null;
   for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
     const i = y * R + x, d = D[i];
     const gx = (x < R - 1 ? D[i + 1] : d) - (x > 0 ? D[i - 1] : d), gy = (y < R - 1 ? D[i + R] : d) - (y > 0 ? D[i - R] : d);
@@ -1362,25 +1751,26 @@ function shade(style) {
       const weft = under ? Math.exp(-(((fy - .5) / .12) ** 2)) : 0;     // weft crossing in front
       const yarn = (((cx * 73856093 ^ cy * 19349663) >>> 0) % 255 / 255 - .5) * 0.07;
       const w = (0.7 + 0.3 * prof) * (0.84 + 0.16 * ends) * (under ? 0.95 : 1) - weft * 0.07 + yarn + grain[i] * 2 + sheen[tp.cl[c]] * 0.4;
-      AL[i] = tp.seam[c] ? 0 : 1;                                       // whole-stitch outline, no blending
+      AL[i] = seams[c] ? 0 : 1;                                         // whole-stitch outline, no blending
       SH[i] = w;
       SP[i] = prof ** 8 * ends * 8;
       GN[i] = w * 0.94;                                                 // outline stitch: barely darker than the piece
       GL[i] = 0;
     } else if (!glass) {
-      const rim = 1 - smooth(gwid, gwid + bev, d);
-      AL[i] = smooth(gwid - .65, gwid + .65, d);
+      const rim = 1 - smooth(w1, w1 + bev, d);
+      AL[i] = smooth(w1 - .65, w1 + .65, d);
       SH[i] = 1 - 0.1 * rim + 0.09 * rim * dot + sheen[lab[i]] + grain[i];
       SP[i] = Math.max(0, dot) * rim * rim * 42;
       GN[i] = 0.93 + grain[i] * 2.5;
       GL[i] = 0;
     } else {
       // shading falls off over a narrow band near the frame instead of the whole piece
-      const tm = Math.min(Math.max(tmax[lab[i]], ww + 3), ww + 2 + bev * 0.9), g = smooth(ww, tm, d);
-      const rim = 1 - smooth(ww, ww + bev * 0.4, d);
-      const edge = Math.exp(-(((d - ww - 1.5) / 1.1) ** 2));          // refracted bright line inside the frame
-      const wt = Math.max(0, d - 0.5) / ww;                            // 0 at wire centre, 1 at its edge
-      AL[i] = smooth(ww - .55, ww + .55, d);
+      const tm = Math.min(Math.max(tmax[lab[i]], w1 + 3), w1 + 2 + bev * 0.9), g = smooth(w1, tm, d);
+      const rim = 1 - smooth(w1, w1 + bev * 0.4, d);
+      const edge = Math.exp(-(((d - w1 - 1.5) / 1.1) ** 2));          // refracted bright line inside the frame
+      const geo = own && d < DN[i];
+      const wt = Math.max(0, (geo ? DG[i] : d) - 0.5) / Math.max(0.01, geo ? w2 : w1);                            // 0 at wire centre, 1 at its edge
+      AL[i] = smooth(w1 - .55, w1 + .55, d);
       SH[i] = 0.84 + 0.24 * Math.sqrt(g) - 0.05 * rim + tex[i] * 0.08 + sheen[lab[i]] * 0.7;
       SP[i] = edge * (0.3 + 0.7 * Math.max(0, dot)) * 75 + Math.max(0, dot) * rim * 28 + Math.max(0, tex[i] - 0.25) * 60 * g;
       GN[i] = 0.45 + 0.75 * Math.exp(-((wt / 0.45) ** 2)) + grain[i] * 2;  // rounded metal wire with a lit spine
@@ -1398,6 +1788,7 @@ base.width = base.height = glowC.width = glowC.height = R;
 b1.width = b1.height = 256; b2.width = b2.height = 64;
 let glowImg = null;
 function paintTile(t) {
+  if (st.hideOutlines) geoLayer.stale = true; // even for a piece too small to own a stitch
   if (st.style === 'tapestry') {
     const tp = tapestry(); setTapColour(tp, t);
     for (let k = tp.tStart[t]; k < tp.tStart[t + 1]; k++) paintCell(tp, tp.tCells[k]);
@@ -1452,6 +1843,7 @@ function flush() {
   bctx.putImageData(img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
   if (st.style === 'glass') gctx.putImageData(glowImg, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
   compose();
+  if (st.hideOutlines) { geoLayer.stale = true; if (isGeo()) drawOverlay(); } // its flat colours follow, also when painting in the Canvas view
 }
 function paintAll() {
   if (st.style === 'tapestry') { // every stitch once, after all yarn colours are known
@@ -1488,7 +1880,7 @@ function variedColour(base) {
 const toHex = c => '#' + (c >>> 0 & 0xffffff).toString(16).padStart(6, '0');
 
 /* ---------- state ---------- */
-const st = { seed: 'trencadis', n: 700, tool: 'brush', size: 0, col: '#1f5fc4', hv: 8, sv: 10, vv: 12, blank: DEF_BLANK, grout: DEF_GROUT, wire: DEF_WIRE, style: 'ceramic', bloom: 45, shape: 'organic', canvas: 'square', circles: 0, crescents: 0, squares: 0, triangles: 0, waves: 0, breaks: 0, sizes: null, squareUpright: false, overlap: false, overlapAmt: 50 };
+const st = { seed: 'trencadis', n: 700, tool: 'brush', size: 0, col: '#1f5fc4', hv: 8, sv: 10, vv: 12, blank: DEF_BLANK, grout: DEF_GROUT, wire: DEF_WIRE, style: 'ceramic', bloom: 45, outline: 100, geoOutline: 100, shape: 'organic', canvas: 'square', circles: 0, crescents: 0, squares: 0, triangles: 0, waves: 0, breaks: 0, sizes: null, squareUpright: false, overlap: false, overlapAmt: 50, fillGaps: true, hideVerts: false, hideLineVerts: false, hideOutlines: false };
 const SIZE_KINDS = ['circle', 'crescent', 'square', 'triangle'];
 const defSizes = () => Object.fromEntries(SIZE_KINDS.map(k => [k, SIZE_DEF.slice()]));
 const SHAPES = ['circles', 'crescents', 'squares', 'triangles', 'waves', 'breaks'];
@@ -1534,12 +1926,12 @@ function redo() {
   else if (op.geo) { applyState(op.geo.after); edits.push(op.geo.cmd); dropSel(); refreshGeometry(); } else applyOp(op.ids, op.after);
   undoS.push(op); syncHist(); persist(); updateInfo();
 }
-function dropSel() { if (sel && ((sel.type === 'v' && G.V[sel.id].dead) || (sel.type === 's' && !M.shapes[sel.id].alive) || (sel.type === 'w' && !M.waveCtl[sel.id].alive))) sel = null; if (st.tool === 'edit') syncSel(); }
+function dropSel() { if (sel && ((sel.type === 'w' && !M.waveCtl[sel.id]) || (sel.type === 'v' && G.V[sel.id].dead) || (sel.type === 'e' && (G.E[sel.id].dead || G.waveE.has(sel.id))) || (sel.type === 's' && !M.shapes[sel.id].alive) || (sel.type === 'w' && !M.waveCtl[sel.id].alive))) sel = null; if (isGeo()) syncSel(); }
 // re-lay the pattern after a wave change (or undoing an edit made before one); takes a moment, so say so
 let busyGeo = false;
 function relayout() {
   busyGeo = true;
-  const b = $('busy'), txt = b.textContent; b.textContent = 'Laying the waves…'; b.classList.add('on');
+  const b = $('busy'), txt = b.textContent; b.textContent = 'Laying the geometry…'; b.classList.add('on');
   setTimeout(() => {
     rebuildPattern(); refreshGeometry(); dropSel();
     b.classList.remove('on'); b.textContent = txt; busyGeo = false; persist();
@@ -1549,7 +1941,7 @@ function commitWave(before) {
   undoS.push({ wave: { before, after: cloneWaves(M.waveCtl) } }); if (undoS.length > 200) undoS.shift();
   redoS = []; syncHist(); relayout();
 }
-function syncHist() { $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length; }
+function syncHist() { $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length; $('clearLines').disabled = !M || !M.waveCtl.some(w => drawn(w) && w.alive); }
 
 function updateInfo() {
   if (!M) return;
@@ -1563,22 +1955,29 @@ function updateInfo() {
   const b = document.createElement('b'); b.textContent = np.toLocaleString() + ' pieces' + (ns ? ' + ' + ns + (ns === 1 ? ' shape' : ' shapes') : '');
   $('info').append(b, ` · ${n.toLocaleString()} coloured · seed “`, document.createTextNode(st.seed), '”');
 }
-const TIPS = { brush: 'Click or drag to colour pieces', bucket: 'Click an uncoloured piece to fill its region', erase: 'Click or drag to remove colour', edit: 'Drag dots to reshape pieces · rings move shapes · squares bend waves' };
+const TIPS = { brush: 'Click or drag to colour pieces', bucket: 'Click an uncoloured piece to fill its region', erase: 'Click or drag to remove colour', edit: 'Drag dots to reshape pieces · rings move shapes · squares bend waves and lines · Shift-drag resizes closed shapes', move: 'Drag a wave, line or shape by its outline', line: 'Drag from one end of the line to the other', free: 'Draw a line of any shape · end near the start to close it', ellipse: 'Drag from corner to corner · snaps to a circle', rect: 'Drag from corner to corner · snaps to a square' };
+const BOX = { ellipse: 'Circle', rect: 'Square' }; // tools dragged from corner to corner, and what each snaps to
+// the Geometry view is simply where these tools live; everything else belongs to the Canvas view
+const isGeo = () => ['edit', 'move', 'line', 'free', 'ellipse', 'rect'].includes(st.tool);
 
 function regenerate(keep, ed, wc) {
   $('busy').classList.add('on');
   setTimeout(() => {
-    M = generate(st.seed, st.n, st.shape, { circle: st.circles, crescent: st.crescents, square: st.squares, triangle: st.triangles, wave: st.waves, sizes: st.sizes, squareUpright: st.squareUpright, overlap: st.overlap ? st.overlapAmt / 100 : 0 }, st.canvas === 'round');
+    M = generate(st.seed, st.n, st.shape, { circle: st.circles, crescent: st.crescents, square: st.squares, triangle: st.triangles, wave: st.waves, sizes: st.sizes, squareUpright: st.squareUpright, overlap: st.overlap ? st.overlapAmt / 100 : 0, fillGaps: st.fillGaps }, st.canvas === 'round');
     cv.style.background = M.round ? 'transparent' : '';
     G = null; edits = []; sel = null; drag = null;
-    M.waveCtl = Array.isArray(wc) && wc.length === M.waveCtl0.length && wc.every(w => w && Array.isArray(w.pts) && w.pts.length === 5) ? cloneWaves(wc) : cloneWaves(M.waveCtl0);
+    // saved waves apply only if they match the generated ones; lines are the user's own and always stay
+    const given = (Array.isArray(wc) ? wc : []).filter(w => w && Array.isArray(w.pts) && w.pts.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)));
+    const waves = given.filter(w => !w.free && w.pts.length === 5), lines = given.filter(w => drawn(w) && w.pts.length >= (w.closed ? 3 : 2));
+    M.waveCtl = cloneWaves([...(waves.length === M.waveCtl0.length ? waves : M.waveCtl0), ...lines]);
     M.breaks = st.breaks;
     if ((Array.isArray(ed) && ed.length) || M.waveCtl.some(w => w.alive) || M.breaks) { // lay the waves and breaks, then replay saved pattern edits
       buildGraph(); applyWaves(); applyBreaks();
       for (const c of ed || []) { if (!Array.isArray(c)) continue; runCmd(c); edits.push(c); }
       restamp(); derive(M);
     }
-    if (st.tool === 'edit') ensureGraph();
+    if (isGeo()) ensureGraph();
+    geoLayer.stale = true;
     cols = new Int32Array(M.T).fill(-1);
     if (keep && keep.length === M.T) cols.set(keep);
     shade(st.style);
@@ -1640,42 +2039,49 @@ let tipT = 0;
 function flashTip(msg) { $('tip').textContent = msg; clearTimeout(tipT); tipT = setTimeout(() => $('tip').textContent = TIPS[st.tool], 2600); }
 
 function canvasPt(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * R, (e.clientY - r.top) / r.height * R]; }
-cv.addEventListener('pointerdown', e => {
+// the overlay lies on top in the Geometry view and takes the pointer there, margin included
+const onBoth = (type, fn) => { for (const el of [cv, $('ov')]) el.addEventListener(type, fn); };
+onBoth('pointerdown', e => {
   if (!M || e.button > 0) return;
   const [x, y] = canvasPt(e);
-  if (st.tool === 'edit') { editDown(x, y, e); return; }
+  if (isGeo()) { editDown(x, y, e); return; }
   if (st.tool === 'bucket') { bucket(x, y); return; }
   cv.setPointerCapture(e.pointerId);
   stroke = { map: new Map(), last: [x, y] };
   dab(x, y);
 });
-cv.addEventListener('pointermove', e => {
+onBoth('pointermove', e => {
   moveRing(e);
-  if (st.tool === 'edit') { if (M) { const [x, y] = canvasPt(e); editMove(x, y); } return; }
+  if (drag && drag.type === 'freeline') { // every sample counts
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const ev of (evs.length ? evs : [e])) drag.raw.push(canvasPt(ev));
+  }
+  if (isGeo()) { if (M) { const [x, y] = canvasPt(e); editMove(x, y, e.shiftKey); } return; }
   if (!stroke) return;
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   for (const ev of (evs.length ? evs : [e])) { const [x, y] = canvasPt(ev); strokeTo(x, y); }
 });
-cv.addEventListener('pointerup', () => { endStroke(); editUp(); });
-cv.addEventListener('pointercancel', () => { endStroke(); editUp(); });
+onBoth('pointerup', () => { endStroke(); editUp(); });
+onBoth('pointercancel', () => { endStroke(); if (!cancelLine()) editUp(); });
 cv.addEventListener('pointerleave', () => { if (!stroke) $('ring').style.display = 'none'; });
 function moveRing(e) {
   const ring = $('ring');
-  if (st.tool === 'bucket' || st.tool === 'edit' || st.size < 1 || e.pointerType === 'touch') { ring.style.display = 'none'; return; }
+  if (st.tool === 'bucket' || isGeo() || st.size < 1 || e.pointerType === 'touch') { ring.style.display = 'none'; return; }
   const r = cv.getBoundingClientRect(), w = $('wrap').getBoundingClientRect(), d = st.size * 2 * r.width / R;
   ring.style.display = 'block'; ring.style.width = ring.style.height = d + 'px';
   ring.style.left = (e.clientX - w.left) + 'px'; ring.style.top = (e.clientY - w.top) + 'px';
 }
 
-/* ---------- edit tool ---------- */
+/* ---------- geometry view ---------- */
 const ov = $('ov'), octx = ov.getContext('2d');
 let sel = null, drag = null, dragRaf = 0;
 function sizeOverlay() {
-  const r = cv.getBoundingClientRect(), w = Math.max(1, Math.round(r.width * (devicePixelRatio || 1)));
+  if (!isGeo()) return;
+  const w = Math.max(1, Math.round($('wrap').getBoundingClientRect().width * (devicePixelRatio || 1)));
   if (ov.width !== w) ov.width = ov.height = w;
   drawOverlay();
 }
-if (window.ResizeObserver) new ResizeObserver(sizeOverlay).observe(cv);
+if (window.ResizeObserver) new ResizeObserver(sizeOverlay).observe($('wrap'));
 const underShape = (x, y) => M.shapes.some(q => q.alive && q.g.sd(x, y) < 0);
 function shapePath(c, g) {
   const { kind, x, y, size, t } = g.sp || g;
@@ -1694,11 +2100,47 @@ function shapePath(c, g) {
     c.closePath();
   }
 }
+// joints and shape outlines, kept on their own canvas so that dragging only redraws the handles
+const geoLayer = { cv: document.createElement('canvas'), G: null, ink: '', stale: true };
+function drawGeoLayer(k, px) {
+  const c = geoLayer.cv, ink = getComputedStyle(document.body).color;
+  if (!geoLayer.stale && geoLayer.G === G && geoLayer.ink === ink && c.width === ov.width) return;
+  Object.assign(geoLayer, { G, ink, stale: false });
+  c.width = c.height = ov.width; // also clears it
+  const g = c.getContext('2d'); g.setTransform(k, 0, 0, k, MARGIN * k, MARGIN * k); g.lineJoin = g.lineCap = 'round'; g.strokeStyle = ink;
+  g.beginPath(); if (M.round) g.arc(R / 2, R / 2, M.rc, 0, 6.2832); else g.rect(0, 0, R, R); // the edge of the canvas
+  g.lineWidth = 1.6 * px; g.stroke();
+  g.beginPath();
+  if (!st.hideOutlines) for (const e of G.E) { if (e.dead || isBorderEdge(e)) continue; const p = e.p; g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); }
+  g.lineWidth = 1.1 * px; g.stroke();
+  // back to front, each shape hides what lies under it
+  M.shapes.map((q, i) => [zOf(q, i), q]).filter(([, q]) => q.alive).sort((a, b) => a[0] - b[0]).forEach(([, q]) => {
+    shapePath(g, q.sp);
+    g.globalCompositeOperation = 'destination-out'; g.fill(); g.globalCompositeOperation = 'source-over';
+    g.lineWidth = 1.6 * px; g.stroke();
+  });
+  if (st.hideOutlines) { // the pieces in plain colour, without joints, as faint as the mosaic they stand in for
+    g.globalCompositeOperation = 'destination-over'; g.globalAlpha = 0.4;
+    g.drawImage(flatPieces(), 0, 0, R, R);
+  }
+}
+function flatPieces() {
+  const c = document.createElement('canvas'); c.width = c.height = R;
+  const x = c.getContext('2d'), im = x.createImageData(R, R), px = new Uint32Array(im.data.buffer), pack = (r, g, b) => (255 << 24 | b << 16 | g << 8 | r) >>> 0;
+  const of = Array.from(cols, (v, t) => t === M.out ? 0 : v < 0 ? pack(...BLANK) : pack(v >> 16 & 255, v >> 8 & 255, v & 255));
+  for (let i = 0; i < R * R; i++) px[i] = of[M.lab[i]];
+  x.putImageData(im, 0, 0); return c;
+}
+// colours depend on the theme
+const redrawTheme = () => { if (M && isGeo()) drawOverlay(); };
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redrawTheme);
+new MutationObserver(redrawTheme).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 function drawOverlay() {
   octx.setTransform(1, 0, 0, 1, 0, 0); octx.clearRect(0, 0, ov.width, ov.height);
-  if (st.tool !== 'edit' || !M || !G) return;
-  const k = ov.width / R, px = (devicePixelRatio || 1) / k; // px: one CSS pixel in mosaic units
-  octx.setTransform(k, 0, 0, k, 0, 0); octx.lineJoin = 'round'; octx.lineCap = 'round';
+  if (!isGeo() || !M || !G) return;
+  const k = ov.width / (R + 2 * MARGIN), px = (devicePixelRatio || 1) / k; // px: one CSS pixel in mosaic units
+  drawGeoLayer(k, px); octx.drawImage(geoLayer.cv, 0, 0);
+  octx.setTransform(k, 0, 0, k, MARGIN * k, MARGIN * k); octx.lineJoin = 'round'; octx.lineCap = 'round';
   const stroke = (col, w) => { octx.strokeStyle = 'rgba(10,14,24,.75)'; octx.lineWidth = (w + 2) * px; octx.stroke(); octx.strokeStyle = col; octx.lineWidth = w * px; octx.stroke(); };
   // the lines being moved
   if (drag && drag.type === 'v' && drag.plan && drag.plan.edges) {
@@ -1711,39 +2153,52 @@ function drawOverlay() {
     shapePath(octx, { ...q.sp, x: drag.cur[0], y: drag.cur[1] });
     stroke(drag.ok ? '#fff' : '#ff5a4a', 1.6);
   }
-  // waves: the curve, under everything else
-  const WC = '#2ec4b6';
+  if (sel && sel.type === 'e' && G.E[sel.id] && !G.E[sel.id].dead) {
+    const p = G.E[sel.id].p; octx.beginPath(); for (let i = 0; i < p.length; i += 2) octx.lineTo(p[i], p[i + 1]);
+    stroke('#ffd23f', 3);
+  }
+  // waves and lines: the curve, under everything else
+  const WC = '#2ec4b6', LC = '#d264e8';
   (M.waveCtl || []).forEach((w, k) => {
     if (!w.alive) return;
-    const pts = drag && drag.type === 'w' && drag.id === k && drag.cur ? wavePts(k, drag.i, drag.cur) : (M.waveEff[k] || w.pts);
-    const W = drag && drag.type === 'w' && drag.id === k ? waveCurve(pts, M.round) : (M.waveCurves[k] || waveCurve(pts, M.round));
+    const pts = drag && drag.type === 'w' && drag.id === k && drag.cur ? dragPts(drag) : (M.waveEff[k] || w.pts);
+    const W = drag && drag.type === 'w' && drag.id === k ? curveOf(w, pts) : (M.waveCurves[k] || curveOf(w, pts));
     octx.beginPath(); octx.moveTo(W.p[0], W.p[1]); for (let i = 2; i < W.p.length; i += 2) octx.lineTo(W.p[i], W.p[i + 1]);
-    stroke(WC, 2);
+    stroke(drawn(w) ? LC : WC, 2);
   });
+  if (drag && drag.type === 'newline' && drag.cur) { octx.beginPath(); octx.moveTo(...drag.a); octx.lineTo(...drag.cur); stroke(LC, 2); }
+  if (drag && drag.type === 'freeline') { octx.beginPath(); drag.raw.forEach(p => octx.lineTo(p[0], p[1])); stroke(LC, 2); }
+  if (drag && drag.type === 'box' && drag.cur) {
+    const w = boxLine(drag.kind, drag.a, drag.cur), W = curveOf(w, w.pts);
+    octx.beginPath(); for (let i = 0; i < W.p.length; i += 2) octx.lineTo(W.p[i], W.p[i + 1]);
+    stroke(drag.even ? '#ffd23f' : LC, drag.even ? 2.6 : 2); // yellow: snapped to a circle or square
+  }
   // vertices
   const r = 3.2 * px;
   octx.beginPath();
-  G.V.forEach((v, i) => {
+  if (!st.hideVerts) G.V.forEach((v, i) => {
     if (v.dead || isCorner(v) || (sel && sel.type === 'v' && sel.id === i) || underShape(v.x, v.y) || (G.waveV && G.waveV.has(i))) return;
     if (drag && drag.type === 'v' && drag.id === i) return;
     octx.moveTo(v.x + r, v.y); octx.arc(v.x, v.y, r, 0, 6.2832);
   });
   octx.fillStyle = 'rgba(255,255,255,.92)'; octx.fill(); octx.strokeStyle = 'rgba(10,14,24,.7)'; octx.lineWidth = px; octx.stroke();
-  if (G.waveV && G.waveV.size) { // corners riding a wave
+  if (!st.hideLineVerts && G.waveV && G.waveV.size) for (const line of [false, true]) { // corners riding a wave or a line
     octx.beginPath();
-    for (const i of G.waveV.keys()) { const v = G.V[i]; if (v.dead || underShape(v.x, v.y)) continue; octx.moveTo(v.x + r, v.y); octx.arc(v.x, v.y, r, 0, 6.2832); }
-    octx.fillStyle = WC; octx.fill(); octx.strokeStyle = 'rgba(10,14,24,.7)'; octx.lineWidth = px; octx.stroke();
+    for (const i of G.waveV.keys()) { const v = G.V[i]; if (v.dead || bareVert(i) || ridesLine(i) !== line || underShape(v.x, v.y)) continue; octx.moveTo(v.x + r, v.y); octx.arc(v.x, v.y, r, 0, 6.2832); }
+    octx.fillStyle = line ? LC : WC; octx.fill(); octx.strokeStyle = 'rgba(10,14,24,.7)'; octx.lineWidth = px; octx.stroke();
   }
-  // wave handles: squares
+  // wave and line handles: squares
+  const square = (x, y, h, col) => { octx.beginPath(); octx.rect(x - h, y - h, 2 * h, 2 * h); octx.fillStyle = col; octx.fill(); octx.strokeStyle = 'rgba(10,14,24,.85)'; octx.lineWidth = 1.3 * px; octx.stroke(); };
   (M.waveCtl || []).forEach((w, k) => {
     if (!w.alive) return;
-    const pts = drag && drag.type === 'w' && drag.id === k && drag.cur ? wavePts(k, drag.i, drag.cur) : (M.waveEff[k] || w.pts);
+    const pts = drag && drag.type === 'w' && drag.id === k && drag.cur ? dragPts(drag) : (M.waveEff[k] || w.pts);
     pts.forEach(([x, y], i) => {
       const on = sel && sel.type === 'w' && sel.id === k && (sel.i === i || !drag), h = (on && sel.i === i ? 5.5 : 4.5) * px;
-      octx.beginPath(); octx.rect(x - h, y - h, 2 * h, 2 * h);
-      octx.fillStyle = on && sel.i === i ? '#ffd23f' : on ? WC : '#fff'; octx.fill(); octx.strokeStyle = 'rgba(10,14,24,.85)'; octx.lineWidth = 1.3 * px; octx.stroke();
+      square(x, y, h, on && sel.i === i ? '#ffd23f' : on ? (drawn(w) ? LC : WC) : '#fff');
     });
   });
+  if (drag && drag.type === 'freeline') { const on = closesLoop(drag.raw); square(...drag.raw[0], (on ? 7 : 4.5) * px, on ? '#ffd23f' : '#fff'); }
+  if (drag && drag.type === 'newline') { square(...drag.a, 4.5 * px, '#fff'); if (drag.cur) square(...drag.cur, 5.5 * px, '#ffd23f'); }
   // shape handles: a ring with a dot
   M.shapes.forEach((q, i) => {
     if (!q.alive) return;
@@ -1761,12 +2216,105 @@ function drawOverlay() {
     octx.fillStyle = sv[2] ? '#ffd23f' : '#ff5a4a'; octx.fill(); octx.strokeStyle = 'rgba(10,14,24,.8)'; octx.lineWidth = 1.4 * px; octx.stroke();
   }
 }
-// a wave's control points with one of them moved (ends stay on the edge, inner points on the canvas)
+// a wave's or line's control points with one of them moved (a wave's ends stay on the edge or outside it)
 function wavePts(k, i, [x, y]) {
   const pts = (M.waveEff[k] || M.waveCtl[k].pts).map(p => p.slice());
-  pts[i] = i === 0 || i === 4 ? toEdge(x, y, M.round) : clampIn(x, y, M.round, 4);
+  const w = M.waveCtl[k];
+  if (w.free && (w.closed || (i > 0 && i < pts.length - 1))) { pts[i] = inReach(x, y); return pts; }
+  pts[i] = drawn(w) || ((i === 0 || i === 4) && beyond(x, y, M.round) > 0) ? lineEnd(x, y, M.round, M.s) : i === 0 || i === 4 ? toEdge(x, y, M.round) : inReach(x, y);
   return pts;
 }
+// --- free lines: from the pointer's path to a few points on a smooth curve ---
+const strokeLen = p => { let L = 0; for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return L; };
+function closesLoop(raw) {
+  const a = raw[0], b = raw[raw.length - 1], near = Math.min(40, Math.max(14, M.s * 0.9));
+  return Math.hypot(a[0] - b[0], a[1] - b[1]) < near && strokeLen(raw) > Math.max(near * 4, M.s * 3);
+}
+function resample(p, step) {
+  const L = strokeLen(p), n = Math.max(2, Math.round(L / step)), out = [p[0].slice()];
+  let i = 1, walked = 0;
+  for (let k = 1; k < n; k++) {
+    const want = L * k / n;
+    for (;;) {
+      const d = Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+      if (walked + d >= want || i === p.length - 1) { const t = d ? Math.min(1, (want - walked) / d) : 0; out.push([p[i - 1][0] + (p[i][0] - p[i - 1][0]) * t, p[i - 1][1] + (p[i][1] - p[i - 1][1]) * t]); break; }
+      walked += d; i++;
+    }
+  }
+  out.push(p[p.length - 1].slice()); return out;
+}
+// { pts, closed, corners } for a drawn stroke, or null if it is too short to lay
+function fitStroke(raw) {
+  if (raw.length < 2 || strokeLen(raw) < M.s) return null;
+  const closed = closesLoop(raw), z = raw.length - 1, STEP = 3;
+  let p = raw.map(q => inReach(q[0], q[1]));
+  if (closed) { const dx = p[0][0] - p[z][0], dy = p[0][1] - p[z][1]; p = p.map((q, i) => [q[0] + dx * i / z, q[1] + dy * i / z]); } // spread the gap along the stroke
+  else {
+    const a = lineEnd(raw[0][0], raw[0][1], M.round, M.s), b = lineEnd(raw[z][0], raw[z][1], M.round, M.s);
+    p = [a, ...p.slice(1, -1), b];
+  }
+  p = resample(p, STEP);
+  let n = p.length - 1; // for a loop p[n] is p[0] again
+  const get = i => closed ? p[((i % n) + n) % n] : p[Math.max(0, Math.min(n, i))];
+  // sharp corners: a turn of more than 60 degrees within a few samples
+  const turnAt = i => {
+    if (!closed && (i < 3 || i > n - 3)) return 0;
+    const a = get(i - 5), b = get(i), c = get(i + 5), h = Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]);
+    return Math.abs(Math.atan2(Math.sin(h), Math.cos(h)));
+  };
+  const turns = Array.from({ length: closed ? n : n + 1 }, (_, i) => turnAt(i)), apart = (i, j) => { const d = Math.abs(i - j); return closed ? Math.min(d, n - d) : d; };
+  let corners = [];
+  for (const i of turns.map((_, i) => i).filter(i => turns[i] > 1.05).sort((a, b) => turns[b] - turns[a])) if (corners.every(j => apart(i, j) > 6)) corners.push(i);
+  corners.sort((a, b) => a - b);
+  if (closed && corners.length) { // start a loop on one of its corners
+    const c = corners[0]; p = [...p.slice(c, n), ...p.slice(0, c)]; p.push(p[0].slice()); corners = corners.map(i => i - c);
+  }
+  // iron out the wobble between corners; ends and corners stay put
+  const reach = Math.round(Math.max(4, Math.min(8, M.s * 0.2)) * 2 / STEP), fixed = closed && corners.length ? [...corners, n] : closed ? [] : [0, ...corners, n];
+  p = p.map((q, i) => {
+    const rad = Math.min(reach, ...fixed.map(j => Math.abs(i - j))); if (!rad) return q;
+    let x = 0, y = 0, sum = 0;
+    for (let d = -rad; d <= rad; d++) { const o = closed ? p[(((i + d) % n) + n) % n] : p[i + d], w = Math.exp(-2 * (d / rad) ** 2); x += o[0] * w; y += o[1] * w; sum += w; }
+    return [x / sum, y / sum];
+  });
+  if (closed) p[n] = p[0].slice();
+  // add points where the curve strays from the stroke until it follows closely enough
+  const tol = Math.max(2, Math.min(4, M.s * 0.08));
+  let at = [...new Set([0, ...corners, ...(closed ? [Math.round(n / 3), Math.round(n * 2 / 3)] : [n])])].sort((a, b) => a - b);
+  const build = () => ({ pts: at.map(i => p[i].slice()), alive: true, free: true, closed, corners: corners.map(c => at.indexOf(c)) });
+  for (let round = 0; round < 12; round++) {
+    const w = build(), W = waveCurve(w.pts, M.round, w, true), add = [];
+    for (let k = 0; k < W.knots.length - 1; k++) {
+      const i0 = at[k], i1 = k + 1 < at.length ? at[k + 1] : n; if (i1 - i0 < 6) continue;
+      let worst = 0, wi = -1;
+      for (let i = i0 + 2; i <= i1 - 2; i++) {
+        let d = Infinity; for (let j = W.knots[k]; j < W.knots[k + 1]; j++) d = Math.min(d, segDist(p[i][0], p[i][1], W.p[2 * j], W.p[2 * j + 1], W.p[2 * j + 2], W.p[2 * j + 3]));
+        if (d > worst) { worst = d; wi = i; }
+      }
+      if (worst > tol) add.push(Math.max(i0 + 3, Math.min(i1 - 3, wi)));
+    }
+    if (!add.length) break;
+    at = [...at, ...add].sort((a, b) => a - b);
+  }
+  return build();
+}
+// --- ellipses and rectangles: closed free lines set out from two opposite corners ---
+// the corner opposite a; nearly equal sides become equal
+function boxCorner([ax, ay], x, y) {
+  [x, y] = inReach(x, y);
+  const w = Math.abs(x - ax), h = Math.abs(y - ay), side = Math.min(w, h), even = side >= M.s && Math.abs(w - h) <= Math.max(8, Math.max(w, h) * 0.06);
+  return { cur: even ? [ax + Math.sign(x - ax) * side, ay + Math.sign(y - ay) * side] : [x, y], even };
+}
+function boxLine(kind, [ax, ay], [bx, by]) {
+  const cx = (ax + bx) / 2, cy = (ay + by) / 2, rx = Math.abs(bx - ax) / 2, ry = Math.abs(by - ay) / 2;
+  const pts = kind === 'rect' ? [[cx - rx, cy - ry], [cx + rx, cy - ry], [cx + rx, cy + ry], [cx - rx, cy + ry]]
+    : Array.from({ length: 12 }, (_, i) => [cx + rx * Math.cos(i * Math.PI / 6), cy + ry * Math.sin(i * Math.PI / 6)]);
+  return { pts, alive: true, free: true, closed: true, corners: kind === 'rect' ? [0, 1, 2, 3] : [] };
+}
+// is this corner hidden? Those on waves and lines and the pattern's own have a setting each
+const hiddenVert = i => G.waveV && G.waveV.has(i) ? st.hideLineVerts || bareVert(i) : st.hideVerts;
+// a corner on a line whose other sides have been deleted: nothing left to pick there
+const bareVert = i => G.V[i].e.length === 2;
 function hitTest(x, y) {
   const rect = cv.getBoundingClientRect(), tol = 11 * R / rect.width;
   let best = null, bd = tol;
@@ -1778,15 +2326,30 @@ function hitTest(x, y) {
   if (best) return best;
   bd = tol * 0.8;
   G.V.forEach((v, i) => {
-    if (v.dead || isCorner(v)) return;
+    if (v.dead || isCorner(v) || hiddenVert(i)) return;
     const d = Math.hypot(v.x - x, v.y - y);
     if (d < bd && !underShape(v.x, v.y)) { bd = d; best = { type: 'v', id: i }; }
   });
+  return best || sideAt(x, y, 6 * R / rect.width);
+}
+// the side of a piece within reach, unless it is part of a wave, a line or the canvas edge
+function sideAt(x, y, reach) {
+  if (st.hideOutlines || underShape(x, y)) return null;
+  let best = null, bd = reach; const near = new Set(), c = v => Math.max(0, Math.min(GW - 1, Math.floor(v / GC)));
+  for (let q = c(y - reach); q <= c(y + reach); q++) for (let p = c(x - reach); p <= c(x + reach); p++) for (const id of G.cells[q * GW + p]) near.add(id);
+  for (const id of near) {
+    const e = G.E[id], p = e.p; if (e.dead || isBorderEdge(e) || G.waveE.has(id)) continue;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const dx = p[i + 2] - p[i], dy = p[i + 3] - p[i + 1], t = Math.max(0, Math.min(1, ((x - p[i]) * dx + (y - p[i + 1]) * dy) / (dx * dx + dy * dy || 1)));
+      const d = Math.hypot(p[i] + dx * t - x, p[i + 1] + dy * t - y); if (d < bd) { bd = d; best = { type: 'e', id }; }
+    }
+  }
   return best;
 }
-function syncSel() { $('delSel').disabled = !sel; drawOverlay(); }
+function syncSel() { $('delSel').disabled = !sel; $('mergeIn').disabled = !(sel && sel.type === 'w' && M.waveCtl[sel.id] && M.waveCtl[sel.id].closed); drawOverlay(); }
 // after an edit: rebuild the visible map, joints and shading, then repaint
 function refreshGeometry() {
+  geoLayer.stale = true;
   restamp(); derive(M); M.tap = null;
   shade(st.style); paintAll(); dirty = [0, 0, R - 1, R - 1]; flush();
   updateInfo(); drawOverlay();
@@ -1797,26 +2360,100 @@ function commitGeo(op) {
   redoS = []; edits.push(op.cmd);
   refreshGeometry(); syncHist(); persist();
 }
+// Shift-drag the outline of a closed line (ellipse, rectangle, closed free line) to resize it in proportion.
+// The line under the pointer, with the point grabbed and the one across from it, which stays put.
+// With any set, open lines and waves count too.
+function outlineAt(x, y, any) {
+  const tol = 11 * R / cv.getBoundingClientRect().width; let best = null, bd = tol;
+  (M.waveCtl || []).forEach((w, k) => {
+    if (!w.alive || !(w.closed || any)) return;
+    const q = waveNear(M.waveCurves[k] || curveOf(w, w.pts), x, y, bd); if (!q) return;
+    const xs = w.pts.map(p => p[0]), ys = w.pts.map(p => p[1]), d = p => Math.hypot(p[0] - x, p[1] - y);
+    const from = [Math.min(...xs) + Math.max(...xs) - q.x, Math.min(...ys) + Math.max(...ys) - q.y];
+    bd = q.d; best = { id: k, i: w.pts.reduce((b, p, i) => d(p) < d(w.pts[b]) ? i : b, 0), grab: [q.x, q.y], from };
+  });
+  return best;
+}
+function resizedPts(d) {
+  const { pts } = M.waveCtl[d.id], [fx, fy] = d.from, gx = d.grab[0] - fx, gy = d.grab[1] - fy;
+  const at = f => pts.map(([x, y]) => [fx + (x - fx) * f, fy + (y - fy) * f]);
+  const span = j => { const v = pts.map(p => p[j]); return Math.max(...v) - Math.min(...v); };
+  const least = Math.min(1, M.s / Math.max(1, Math.min(span(0), span(1)))); // no smaller than a piece across
+  const fits = f => at(f).every(([x, y]) => { const c = inReach(x, y); return Math.hypot(c[0] - x, c[1] - y) < 0.01; });
+  let f = Math.max(least, ((d.cur[0] - fx) * gx + (d.cur[1] - fy) * gy) / Math.max(1, gx * gx + gy * gy));
+  if (f > 1 && !fits(f)) { let lo = 1, hi = f; for (let i = 0; i < 20; i++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; } f = lo; } // stop at the end of the margin
+  return at(f);
+}
+// what the Move tool would pick up here: a wave or line, by one of its squares or anywhere along it
+function movable(x, y) {
+  const h = hitTest(x, y); if (h && h.type === 'w') return h;
+  const o = outlineAt(x, y, true); return o ? { type: 'w', id: o.id, i: o.i } : null;
+}
+// every point shifted alike, so the shape is kept exactly; some of it has to stay in view, to be able to fetch it back
+function movedPts(d) {
+  const { pts } = M.waveCtl[d.id], dx = d.cur[0] - d.move[0], dy = d.cur[1] - d.move[1];
+  if (!d.trace) { const { p } = curveOf(M.waveCtl[d.id], pts); d.trace = []; for (let i = 0; i < p.length; i += 8) d.trace.push([p[i], p[i + 1]]); }
+  const lo = 15 - MARGIN, hi = R + MARGIN - 15, seen = f => d.trace.some(([x, y]) => x + dx * f > lo && x + dx * f < hi && y + dy * f > lo && y + dy * f < hi);
+  let f = 1;
+  if (!seen(1)) { let a = 0, b = 1; for (let i = 0; i < 20; i++) { const m = (a + b) / 2; if (seen(m)) a = m; else b = m; } f = a; }
+  return pts.map(([x, y]) => [x + dx * f, y + dy * f]);
+}
+// the control points of the wave or line being dragged
+const dragPts = d => d.move ? movedPts(d) : d.grab ? resizedPts(d) : wavePts(d.id, d.i, d.cur);
 function editDown(x, y, e) {
   if (busyGeo) return;
   ensureGraph();
+  if (st.tool === 'line') {
+    ov.setPointerCapture(e.pointerId);
+    sel = null; drag = { type: 'newline', a: lineEnd(x, y, M.round, M.s), cur: null };
+    syncSel(); return;
+  }
+  if (st.tool === 'free') {
+    ov.setPointerCapture(e.pointerId);
+    sel = null; drag = { type: 'freeline', raw: [[x, y]] };
+    syncSel(); return;
+  }
+  if (BOX[st.tool]) {
+    ov.setPointerCapture(e.pointerId);
+    sel = null; drag = { type: 'box', kind: st.tool, a: [x, y], cur: null, even: false };
+    syncSel(); return;
+  }
+  if (st.tool === 'move') {
+    sel = movable(x, y); drag = null;
+    if (sel) { ov.setPointerCapture(e.pointerId); drag = { ...sel, move: [x, y], cur: null }; ov.style.cursor = 'grabbing'; }
+    else flashTip('Grab a wave, line or shape by its outline');
+    syncSel(); return;
+  }
+  const whole = e.shiftKey && outlineAt(x, y);
+  if (whole) {
+    ov.setPointerCapture(e.pointerId);
+    sel = { type: 'w', id: whole.id, i: whole.i }; drag = { type: 'w', ...whole, cur: null };
+    ov.style.cursor = 'grabbing'; syncSel(); return;
+  }
   const h = hitTest(x, y);
   sel = h; drag = null;
-  if (h) {
-    cv.setPointerCapture(e.pointerId);
+  if (h && h.type !== 'e') { // a side can only be selected
+    ov.setPointerCapture(e.pointerId);
     if (h.type === 'w') drag = { type: 'w', id: h.id, i: h.i, cur: null };
     else if (h.type === 's') { const q = M.shapes[h.id]; drag = { type: 's', id: h.id, off: [q.g.x - x, q.g.y - y], cur: null, last: null, ok: true }; }
     else {
       drag = { type: 'v', id: h.id, plan: null, last: null };
       if (M.round && G.V[h.id].e.some(id => isBorderEdge(G.E[id]))) flashTip('Points on the rim stay put — Delete merges the pieces there');
-      else if (G.waveV && G.waveV.has(h.id)) flashTip('This corner follows a wave — drag the wave’s squares');
+      else if (G.waveV && G.waveV.has(h.id)) { const n = riderName(h.id); flashTip(`This corner follows a ${n} — drag the ${n}’s squares, or press Delete to remove its other sides`); }
     }
-    cv.style.cursor = 'grabbing';
+    ov.style.cursor = 'grabbing';
   }
   syncSel();
 }
-function editMove(x, y) {
-  if (!drag) { cv.style.cursor = G && M && hitTest(x, y) ? 'grab' : 'default'; return; }
+// drop a line that is still being drawn, or put back one being moved
+function cancelLine() {
+  if (!drag || !(drag.move || ['newline', 'freeline', 'box'].includes(drag.type))) return false;
+  drag = null; $('tip').textContent = TIPS[st.tool]; drawOverlay(); return true;
+}
+function editMove(x, y, shift) {
+  if (!drag && st.tool === 'move') { ov.style.cursor = G && M && movable(x, y) ? 'move' : 'default'; return; }
+  if (!drag && st.tool !== 'edit') return;
+  if (!drag) { const h = G && M && ((shift && outlineAt(x, y)) || hitTest(x, y)); ov.style.cursor = !h ? 'default' : h.type === 'e' ? 'pointer' : 'grab'; return; }
   drag.want = [x, y];
   if (dragRaf) return;
   dragRaf = requestAnimationFrame(dragStep);
@@ -1825,6 +2462,9 @@ function dragStep() {
   dragRaf = 0; if (!drag || !drag.want) return;
   const [wx, wy] = drag.want;
   if (drag.type === 'w') drag.cur = [wx, wy];
+  else if (drag.type === 'box') { Object.assign(drag, boxCorner(drag.a, wx, wy)); $('tip').textContent = drag.even ? BOX[drag.kind] : TIPS[drag.kind]; }
+  else if (drag.type === 'freeline') { /* its path is collected as the pointer moves */ }
+  else if (drag.type === 'newline') drag.cur = lineEnd(wx, wy, M.round, M.s);
   else if (drag.type === 'v') {
     const pl = planMove(drag.id, wx, wy);
     if (pl) { drag.plan = pl; if (pl.ok) drag.last = pl; }
@@ -1838,13 +2478,34 @@ function editUp() {
   if (!drag) return;
   cancelAnimationFrame(dragRaf); dragStep(); // catch up with the last pointer position
   const d = drag; drag = null;
-  cv.style.cursor = 'default';
+  if (d.type === 'freeline') {
+    const w = fitStroke(d.raw);
+    if (!w) { flashTip('Too short — keep the button down and draw the line'); drawOverlay(); return; }
+    const before = cloneWaves(M.waveCtl);
+    M.waveCtl.push(w); sel = { type: 'w', id: M.waveCtl.length - 1, i: w.closed ? 0 : w.pts.length - 1 };
+    commitWave(before); syncSel(); return;
+  }
+  if (d.type === 'box') {
+    $('tip').textContent = TIPS[d.kind];
+    if (!d.cur || Math.min(Math.abs(d.cur[0] - d.a[0]), Math.abs(d.cur[1] - d.a[1])) < M.s) { flashTip('Too small — it has to be at least a piece wide and high'); drawOverlay(); return; }
+    const before = cloneWaves(M.waveCtl);
+    M.waveCtl.push(boxLine(d.kind, d.a, d.cur)); sel = { type: 'w', id: M.waveCtl.length - 1, i: 0 };
+    commitWave(before); syncSel(); return;
+  }
+  if (d.type === 'newline') {
+    if (!d.cur || Math.hypot(d.cur[0] - d.a[0], d.cur[1] - d.a[1]) < M.s) { flashTip('Too short — drag from one end of the line to the other'); drawOverlay(); return; }
+    const before = cloneWaves(M.waveCtl);
+    M.waveCtl.push({ pts: [d.a, d.cur], alive: true });
+    sel = { type: 'w', id: M.waveCtl.length - 1, i: 1 };
+    commitWave(before); syncSel(); return;
+  }
+  ov.style.cursor = 'default';
   let op = null;
   if (d.type === 'v' && d.last) { const v = G.V[d.id]; if (Math.hypot(d.last.x - v.x, d.last.y - v.y) > 0.25) op = opMoveVertex(d.id, d.last.x, d.last.y); }
   if (d.type === 's' && d.last) { const q = M.shapes[d.id]; if (Math.hypot(d.last[0] - q.g.x, d.last[1] - q.g.y) > 0.25) op = opMoveShape(d.id, d.last[0], d.last[1]); }
   if (d.type === 'w' && d.cur) {
-    const pts = wavePts(d.id, d.i, d.cur), old = (M.waveEff[d.id] || M.waveCtl[d.id].pts)[d.i];
-    if (Math.hypot(pts[d.i][0] - old[0], pts[d.i][1] - old[1]) > 0.5) {
+    const pts = dragPts(d), old = d.grab || d.move ? M.waveCtl[d.id].pts : M.waveEff[d.id] || M.waveCtl[d.id].pts;
+    if (pts.some((p, i) => Math.hypot(p[0] - old[i][0], p[1] - old[i][1]) > 0.5)) {
       const before = cloneWaves(M.waveCtl);
       M.waveCtl[d.id].pts = pts.map(p => p.slice());
       commitWave(before);
@@ -1854,28 +2515,93 @@ function editUp() {
   else if ((d.type === 'v' && d.plan && !d.plan.ok) || (d.type === 's' && d.cur && !d.ok)) flashTip(d.type === 'v' ? 'Lines can’t cross — the point stayed where it last fit' : 'Shapes have to stay on the canvas');
   drawOverlay();
 }
+// the pieces lying mostly inside a closed line
+function piecesInside(k) {
+  const w = M.waveCtl[k], P = (M.waveCurves[k] || curveOf(w, w.pts)).p, n = P.length / 2, all = new Uint32Array(M.T), inn = new Uint32Array(M.T), rows = Array.from({ length: R }, () => []);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, ax = P[2 * i], ay = P[2 * i + 1], bx = P[2 * j], by = P[2 * j + 1];
+    for (let y = Math.max(0, Math.ceil(Math.min(ay, by) - .5)); y < R && y + .5 < Math.max(ay, by); y++) rows[y].push([ax + (y + .5 - ay) * (bx - ax) / (by - ay), by > ay ? 1 : -1]);
+  }
+  for (let y = 0; y < R; y++) {
+    const xs = rows[y].sort((a, b) => a[0] - b[0]);
+    for (let x = 0, i = 0, wind = 0; x < R; x++) { while (i < xs.length && xs[i][0] <= x + .5) wind += xs[i++][1]; const l = M.base[y * R + x]; all[l]++; if (wind) inn[l]++; }
+  }
+  const out = new Set(); for (let f = 0; f < M.T; f++) if (f !== M.out && inn[f] * 2 > all[f]) out.add(f);
+  return out;
+}
+// the sides between them, longest first: if one has to stay to hold a line's end, it is a short one
+function insideSides(F) {
+  const ids = new Set(); for (const f of F) for (const id of G.FE[f]) { const e = G.E[id]; if (F.has(e.f0) && F.has(e.f1) && !G.waveE.has(id)) ids.add(id); }
+  return [...ids].sort((a, b) => strokeLenOf(G.E[b].p) - strokeLenOf(G.E[a].p) || a - b);
+}
+const strokeLenOf = p => { let L = 0; for (let i = 2; i < p.length; i += 2) L += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return L; };
+// delete a vertex; when that was the last one inside a closed line, the sides still crossing the inside go with it
+function deleteVertex(v) {
+  if (G.waveV.has(v)) return opRemoveSides(G.V[v].e.filter(id => !G.waveE.has(id))) || { err: 'Nothing to merge here' };
+  const within = (i, F) => G.V[i].e.every(id => F.has(G.E[id].f0) && F.has(G.E[id].f1));
+  const around = M.waveCtl.map((w, k) => w.alive && w.closed ? piecesInside(k) : null).filter(F => F && within(v, F));
+  const sides = G.V[v].e.slice();
+  let r = opMerge(v);
+  if (r.err) { r = opRemoveSides(sides) || r; if (r.err) return r; } // beside a line's end: the sides that can go
+  const extra = [];
+  for (const F of around) if (!G.V.some((q, i) => !q.dead && q.e.length && !G.waveV.has(i) && within(i, F) && !underShape(q.x, q.y))) extra.push(...insideSides(F));
+  if (!extra.length) return r;
+  applyState(r.before);
+  // name the sides as they were before the vertex went
+  const ids = new Set(sides); for (const F of around) for (const id of insideSides(F)) if (extra.includes(id)) ids.add(id);
+  return opRemoveSides([...ids]);
+}
+function mergeInside() {
+  if (!sel || sel.type !== 'w' || !M || drag || busyGeo) return;
+  ensureGraph();
+  if (!M.waveCtl[sel.id].closed) return;
+  const op = opRemoveSides(insideSides(piecesInside(sel.id)));
+  if (op) commitGeo(op); else flashTip('Nothing left to merge inside this shape');
+}
+$('mergeIn').addEventListener('click', mergeInside);
 function deleteSel() {
   if (!sel || !M || drag) return;
   ensureGraph();
   if (sel.type === 'w') { if (busyGeo) return; const before = cloneWaves(M.waveCtl); M.waveCtl[sel.id].alive = false; sel = null; commitWave(before); }
   else if (sel.type === 's') { const op = opDeleteShape(sel.id); sel = null; if (op) commitGeo(op); }
-  else { const r = opMerge(sel.id); if (r.err) { flashTip(r.err); return; } sel = null; commitGeo(r); }
+  else if (sel.type === 'e') { const op = opRemoveSides([sel.id]); if (!op) { flashTip('That would break a wave or line'); return; } sel = null; commitGeo(op); }
+  else { const r = deleteVertex(sel.id); if (r.err) { flashTip(r.err); return; } sel = null; commitGeo(r); }
   syncSel();
 }
 $('delSel').addEventListener('click', deleteSel);
+$('hideOutlines').addEventListener('change', () => {
+  st.hideOutlines = $('hideOutlines').checked; geoLayer.stale = true;
+  if (sel && sel.type === 'e') { sel = null; syncSel(); }
+  $('wrap').classList.toggle('flat', st.hideOutlines);
+  drawOverlay(); persist();
+});
+for (const key of ['hideVerts', 'hideLineVerts']) $(key).addEventListener('change', () => {
+  st[key] = $(key).checked;
+  if (sel && sel.type === 'v' && hiddenVert(sel.id)) sel = null;
+  if (M) syncSel(); persist();
+});
 
 /* ---------- controls ---------- */
 $('sw').innerHTML = PALETTE.map(c => `<button style="background:${c}" data-c="${c}" aria-label="Colour ${c}" aria-pressed="false"></button>`).join('');
+const lastTool = { canvas: 'brush', geometry: 'edit' }; // each view returns to the tool last used in it
 function setTool(t) {
   st.tool = t;
+  const geo = isGeo(), view = geo ? 'geometry' : 'canvas';
+  lastTool[view] = t;
+  document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view));
+  $('wrap').classList.toggle('geo', geo); $('ring').style.display = 'none';
+  $('canvasTools').hidden = $('colourSec').hidden = geo; $('geoTools').hidden = $('viewSec').hidden = !geo;
+  $('editHint').hidden = t !== 'edit'; $('moveHint').hidden = t !== 'move'; $('lineHint').hidden = t !== 'line'; $('freeHint').hidden = t !== 'free';
+  $('boxHint').hidden = !BOX[t]; if (BOX[t]) $('boxKind').textContent = BOX[t].toLowerCase();
   document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t));
   $('sizeRow').style.opacity = t === 'bucket' ? .45 : 1;
-  $('sizeRow').hidden = t === 'edit'; $('editRow').hidden = t !== 'edit';
+  $('sizeRow').hidden = geo; $('editRow').hidden = !geo;
   $('tip').textContent = TIPS[t];
-  cv.style.cursor = t === 'bucket' ? 'cell' : t === 'edit' ? 'default' : 'crosshair';
-  ov.style.display = t === 'edit' ? 'block' : 'none';
-  if (t === 'edit' && M) ensureGraph();
-  if (t !== 'edit') { sel = null; drag = null; }
+  cv.style.cursor = ov.style.cursor = t === 'bucket' ? 'cell' : t === 'edit' || t === 'move' ? 'default' : 'crosshair';
+  ov.style.display = geo ? 'block' : 'none';
+  if (geo && M) ensureGraph();
+  drag = null; if (!geo) sel = null;
+  sizeOverlay();
   if (M) syncSel();
   persist();
 }
@@ -1883,6 +2609,7 @@ function renderPreview() {
   $('prev').innerHTML = Array.from({ length: 24 }, () => `<i style="background:${toHex(variedColour())}"></i>`).join('');
 }
 function syncControls() {
+  $('hideVerts').checked = st.hideVerts; $('hideLineVerts').checked = st.hideLineVerts; $('hideOutlines').checked = st.hideOutlines; $('wrap').classList.toggle('flat', st.hideOutlines);
   $('seed').value = st.seed; $('pieces').value = st.n; for (const k of SHAPES) $(k).value = st[k]; pickShape(st.shape); pickCanvas(st.canvas); $('size').value = st.size; $('col').value = st.col;
   $('hv').value = st.hv; $('sv').value = st.sv; $('vv').value = st.vv;
   setStyle(st.style, false);
@@ -1898,6 +2625,7 @@ function syncOutputs() {
   document.querySelectorAll('#sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c.toLowerCase() === st.col.toLowerCase()));
   renderPreview();
 }
+document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => setTool(lastTool[b.dataset.view])));
 document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
 $('sw').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; st.col = b.dataset.c; $('col').value = st.col; syncOutputs(); persist(); });
 $('col').addEventListener('input', () => { st.col = $('col').value; syncOutputs(); persist(); });
@@ -1934,11 +2662,32 @@ function applyBackground(groutChanged) {
 }
 $('blank').addEventListener('input', () => { st.blank = $('blank').value; applyBackground(false); persist(); });
 $('grout').addEventListener('input', () => { st[st.style === 'glass' ? 'wire' : 'grout'] = $('grout').value; applyBackground(true); persist(); });
-$('bgReset').addEventListener('click', () => { st.blank = DEF_BLANK; st.grout = DEF_GROUT; st.wire = DEF_WIRE; applyBackground(true); persist(); });
+$('bgReset').addEventListener('click', () => { st.blank = DEF_BLANK; st.grout = DEF_GROUT; st.wire = DEF_WIRE; st.outline = st.geoOutline = 100; applyBackground(true); applyOutlines(); persist(); });
+// outline thickness, in percent of the width that suits the piece size
+const OUTLINES = ['outline', 'geoOutline'];
+let olT = 0, olCost = 0;
+function syncOutlines() {
+  for (const k of OUTLINES) {
+    const n = stitches(st[k]);
+    $(k).value = st[k];
+    $(k + 'O').textContent = st.style === 'tapestry' ? (n ? n + (n === 1 ? ' stitch' : ' stitches') : 'None') : st[k] ? st[k] + '%' : 'None';
+  }
+}
+function applyOutlines() {
+  syncOutlines();
+  if (!M || olT) return;
+  // a full redraw is slow, so leave the slider as long to move as the last one took; the latest value always lands
+  olT = setTimeout(() => {
+    olT = 0; const t = performance.now();
+    shade(st.style); paintAll(); flush(); olCost = performance.now() - t;
+  }, Math.min(400, olCost));
+}
+for (const k of OUTLINES) $(k).addEventListener('input', () => { st[k] = +$(k).value; applyOutlines(); persist(); });
 function setStyle(s, repaint) {
   st.style = ['glass', 'tapestry'].includes(s) ? s : 'ceramic';
   document.querySelectorAll('[data-style]').forEach(b => b.setAttribute('aria-pressed', b.dataset.style === st.style));
   $('bloomRow').hidden = st.style !== 'glass';
+  syncOutlines();
   $('bloom').value = st.bloom; $('bloomO').textContent = st.bloom + '%';
   applyBackground(false);
   if (repaint && M) { shade(st.style); paintAll(); dirty = [0, 0, R - 1, R - 1]; flush(); }
@@ -1965,7 +2714,8 @@ $('gen').addEventListener('click', () => {
   st.overlap = $('ovOn').checked; st.overlapAmt = +$('ovAmt').value;
   st.shape = pendingShape;
   st.canvas = pendingCanvas;
-  regenerate(null);
+  st.fillGaps = true;
+  regenerate(null, null, M ? M.waveCtl.filter(w => drawn(w) && w.alive) : null);
 });
 $('seed').addEventListener('keydown', e => { if (e.key === 'Enter') $('gen').click(); });
 // shape sizes: min and max per kind; moving one past the other pushes it along
@@ -1989,15 +2739,22 @@ $('clear').addEventListener('click', () => {
   for (let t = 0; t < M.T; t++) if (cols[t] >= 0) { ids.push(t); before.push(cols[t]); after.push(-1); }
   applyOp(ids, after); commit(ids, before, after);
 });
+// straight and free lines go, in one undoable step; generated waves stay
+$('clearLines').addEventListener('click', () => {
+  if (!M || busyGeo || drag || !M.waveCtl.some(w => drawn(w) && w.alive)) return;
+  const before = cloneWaves(M.waveCtl);
+  for (const w of M.waveCtl) if (drawn(w)) w.alive = false;
+  sel = null; commitWave(before); if (isGeo()) syncSel();
+});
 addEventListener('keydown', e => {
   if (e.target.matches('input[type=text]')) return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); redo(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (k === 'b') setTool('brush'); else if (k === 'g') setTool('bucket'); else if (k === 'e') setTool('erase'); else if (k === 'v') setTool('edit');
-  else if ((e.key === 'Delete' || e.key === 'Backspace') && st.tool === 'edit' && sel) { e.preventDefault(); deleteSel(); }
-  else if (e.key === 'Escape' && st.tool === 'edit') { sel = null; syncSel(); }
+  if (k === 'b') setTool('brush'); else if (k === 'g') setTool('bucket'); else if (k === 'e') setTool('erase'); else if (k === 'v') setTool('edit'); else if (k === 'm') setTool('move'); else if (k === 'l') setTool('line'); else if (k === 'f') setTool('free'); else if (k === 'o') setTool('ellipse'); else if (k === 'r') setTool('rect');
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && isGeo() && sel) { e.preventDefault(); deleteSel(); }
+  else if (e.key === 'Escape' && isGeo()) { if (!cancelLine()) { sel = null; syncSel(); } }
 });
 
 /* ---------- saving an image ---------- */
@@ -2020,6 +2777,8 @@ function start(data) {
   let d = data && data.seed ? data : null;
   if (!d) { try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { d = null; } }
   if (d) for (const k of Object.keys(st)) if (d[k] !== undefined && typeof d[k] === typeof st[k]) st[k] = d[k];
+  // a mosaic saved before gaps were filled keeps its pattern, and so its colours, until the next Generate
+  if (d && d.fillGaps === undefined) st.fillGaps = false;
   st.n = Math.min(3000, Math.max(80, st.n));
   if (st.shape === 'crystal2') { st.shape = 'crystal'; if (!d || d.circles === undefined) st.circles = 8; } // the removed Crystalline 2
   if (st.canvas !== 'round') st.canvas = 'square';
@@ -2028,6 +2787,7 @@ function start(data) {
   const sz = defSizes();
   if (st.sizes && typeof st.sizes === 'object') for (const k of SIZE_KINDS) { const v = st.sizes[k]; if (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite)) { const a = Math.min(12, Math.max(0.5, v[0])), b = Math.min(12, Math.max(0.5, v[1])); sz[k] = [Math.min(a, b), Math.max(a, b)]; } }
   st.sizes = sz;
+  for (const k of OUTLINES) st[k] = Math.min(+$(k).max, Math.max(0, Math.round(st[k] / 10) * 10 || 0));
   st.overlapAmt = Math.min(100, Math.max(5, Math.round(+st.overlapAmt / 5) * 5 || 50));
   syncControls(); setSizeInputs(st.sizes); $('sqUpright').checked = st.squareUpright; setOverlapInputs(st.overlap, st.overlapAmt);
   regenerate(d && Array.isArray(d.cols) ? d.cols : null, d && d.edits, d && d.waveCtl);
