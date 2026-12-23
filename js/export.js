@@ -4,7 +4,7 @@
 //   _albedo  colours without light            _normal  which way the surface faces (y points up)
 //   _mask    R light let through, G lustre, B leading or grout
 //   _id      piece number: R + 256 G          .json    the pieces
-// Only albedo is transparent outside a round canvas. The others are opaque, so that no channel is lost on the way.
+// Outside a round canvas everything is transparent, except _id, which must stay exact.
 const EXPORT_STYLES = ['ceramic', 'glass', 'nacre'];
 const BEVEL = 0.75, TILT = 0.22; // slope at the very edge of a piece, and the most a whole piece leans
 
@@ -20,13 +20,13 @@ function gameMaps() {
     const rgb = c < 0 ? BLANK : [c >> 16 & 255, c >> 8 & 255, c & 255], lustre = lustreOf(c) / 100;
     const q = film ? st.irid / 50 * lustre * 2 : 0;
     for (let k = 0; k < 3; k++) albedo[o + k] = a * rgb[k] * (film ? 1 + q * (film.tint[i * 3 + k] - 1) : 1) + (1 - a) * J[k];
-    albedo[o + 3] = alpha ? alpha[i] : 255;
+    albedo[o + 3] = normal[o + 3] = mask[o + 3] = alpha ? alpha[i] : 255;
     // near grows away from the joints, so a bevel faces the way it falls
     const gx = (x < R - 1 ? near[i + 1] : d) - (x > 0 ? near[i - 1] : d), gy = (y < R - 1 ? near[i + R] : d) - (y > 0 ? near[i - R] : d);
     const len = Math.hypot(gx, gy) || 1, rim = a * BEVEL * (1 - smooth(w1, w1 + bev, d));
     const nx = -gx / len * rim + a * lean[t][0], ny = gy / len * rim + a * lean[t][1], l = Math.hypot(nx, ny, 1);
-    normal[o] = byte(nx / l); normal[o + 1] = byte(ny / l); normal[o + 2] = byte(1 / l); normal[o + 3] = 255;
-    mask[o] = glass && c >= 0 && t !== out ? GL[i] * 255 : 0; mask[o + 1] = a * lustre * 255; mask[o + 2] = (1 - a) * 255; mask[o + 3] = 255;
+    normal[o] = byte(nx / l); normal[o + 1] = byte(ny / l); normal[o + 2] = byte(1 / l);
+    mask[o] = glass && c >= 0 && t !== out ? GL[i] * 255 : 0; mask[o + 1] = a * lustre * 255; mask[o + 2] = (1 - a) * 255;
     id[o] = t & 255; id[o + 1] = t >> 8; id[o + 2] = 0; id[o + 3] = 255;
   }
   return maps;
