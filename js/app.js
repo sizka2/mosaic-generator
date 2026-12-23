@@ -323,6 +323,20 @@ $('save').addEventListener('click', async () => {
   }
 });
 
+// everything a game needs to light the mosaic itself (export.js); several files, so only outside Claude
+$('exportGame').hidden = !standalone;
+$('exportGame').addEventListener('click', async () => {
+  if (!M) return;
+  if (!EXPORT_STYLES.includes(st.style)) { flashTip('Tapestry cannot be exported for a game yet'); return; }
+  $('exportGame').disabled = true;
+  try {
+    const name = `mosaic-${st.seed.replace(/[^\w-]+/g, '_')}`, a = document.createElement('a');
+    a.href = URL.createObjectURL(await gameZip(name)); a.download = name + '.zip'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  } catch (e) { flashTip('The game files could not be saved'); }
+  $('exportGame').disabled = false;
+});
+
 /* ---------- boot ---------- */
 function start(data) {
   let d = data && data.seed ? data : null;
