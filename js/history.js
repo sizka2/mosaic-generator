@@ -5,7 +5,7 @@ function persist() {
   saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(snapshot())); } catch (e) {} }, 400);
 }
 
-function applyOp(ids, vals) { for (let k = 0; k < ids.length; k++) { cols[ids[k]] = vals[k]; paintTile(ids[k]); } }
+function applyOp(ids, vals) { for (let k = 0; k < ids.length; k++) cols[ids[k]] = vals[k]; for (const t of ids) paintTile(t); }
 function record(op) {
   undoS.push(op); if (undoS.length > 200) undoS.shift();
   redoS = []; syncHist();
@@ -67,7 +67,7 @@ function regenerate(keep, ed, wc) {
     M = generate(st.seed, st.n, st.shape, {
       circle: st.circles, crescent: st.crescents, square: st.squares, triangle: st.triangles, wave: st.waves,
       sizes: st.sizes, squareUpright: st.squareUpright, overlap: st.overlap ? st.overlapAmt / 100 : 0, fillGaps: st.fillGaps
-    }, st.canvas === 'round');
+    }, st.canvas === 'round', st.canvas === 'seamless');
     cv.style.background = M.round ? 'transparent' : '';
     G = null; edits = []; sel = null; drag = null;
     // saved waves apply only if they match the generated ones; lines are the user's own and always stay

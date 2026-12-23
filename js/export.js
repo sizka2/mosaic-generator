@@ -15,7 +15,8 @@ function evenNear() {
     const b = new Float32Array(R * R);
     for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
       let v = 0, n = 0;
-      for (let q = Math.max(0, y - 1); q <= Math.min(R - 1, y + 1); q++) for (let p = Math.max(0, x - 1); p <= Math.min(R - 1, x + 1); p++) { v += a[q * R + p]; n++; }
+      if (M.cross && (x === 0 || y === 0 || x === R - 1 || y === R - 1)) { const i = y * R + x; for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) { const k = dx ? stepX(i, dx) : i; v += a[dy ? stepY(k, dy) : k]; n++; } }
+      else for (let q = Math.max(0, y - 1); q <= Math.min(R - 1, y + 1); q++) for (let p = Math.max(0, x - 1); p <= Math.min(R - 1, x + 1); p++) { v += a[q * R + p]; n++; }
       b[y * R + x] = v / n;
     }
     a = b;
@@ -23,20 +24,20 @@ function evenNear() {
   return a;
 }
 function gameMaps() {
-  const { T, lab, near, bev, alpha, AL, GL, out } = M, glass = st.style === 'glass', J = glass ? WIRE : GROUT, n = R * R;
+  const { T, near, bev, alpha, AL, GL, out } = M, lab = M.lead ? M.lab.map(t => M.lead[t]) : M.lab, glass = st.style === 'glass', J = glass ? WIRE : GROUT, n = R * R;
   const maps = Object.fromEntries(['albedo', 'normal', 'mask', 'id'].map(k => [k, new Uint8ClampedArray(n * 4)]));
   const { albedo, normal, mask, id } = maps, even = evenNear(), film = st.style === 'nacre' ? nacre() : null;
   const [w1] = jointWidths(st.style), rng = mulberry(hashStr(st.seed + '/tilt'));
   const byte = v => Math.round((v * 0.5 + 0.5) * 255);
   const lean = Array.from({ length: T }, () => { const a = rng() * 6.2832, k = TILT * Math.sqrt(rng()); return [k * Math.cos(a), k * Math.sin(a)]; });
   for (let i = 0; i < n; i++) {
-    const t = lab[i], o = i * 4, c = cols[t], a = t === out ? 0 : AL[i], x = i % R, y = (i / R) | 0, d = near[i];
+    const t = lab[i], o = i * 4, c = cols[t], a = t === out ? 0 : AL[i], d = near[i];
     const rgb = c < 0 ? BLANK : [c >> 16 & 255, c >> 8 & 255, c & 255], lustre = lustreOf(c) / 100;
     const q = film ? st.irid / 50 * lustre * 2 : 0;
     for (let k = 0; k < 3; k++) albedo[o + k] = a * rgb[k] * (film ? 1 + q * (film.tint[i * 3 + k] - 1) : 1) + (1 - a) * J[k];
     albedo[o + 3] = normal[o + 3] = mask[o + 3] = alpha ? alpha[i] : 255;
     // near grows away from the joints, so a bevel faces the way it falls
-    const gx = even[x < R - 1 ? i + 1 : i] - even[x > 0 ? i - 1 : i], gy = even[y < R - 1 ? i + R : i] - even[y > 0 ? i - R : i];
+    const gx = even[stepX(i, 1)] - even[stepX(i, -1)], gy = even[stepY(i, 1)] - even[stepY(i, -1)];
     const len = Math.hypot(gx, gy) || 1, rim = a * BEVEL * (1 - smooth(w1, w1 + bev, d));
     const nx = -gx / len * rim + a * lean[t][0], ny = gy / len * rim + a * lean[t][1], l = Math.hypot(nx, ny, 1);
     normal[o] = byte(nx / l); normal[o + 1] = byte(ny / l); normal[o + 2] = byte(1 / l);
@@ -48,14 +49,20 @@ function gameMaps() {
 function pieceList() {
   const pieces = [];
   for (let t = 0; t < M.T; t++) {
-    const px = M.pix[t]; if (t === M.out || !px.length) continue;
-    let x = 0, y = 0; for (const i of px) { x += i % R; y += (i / R) | 0; }
+    if (t === M.out || !M.pix[t].length || (M.lead && M.lead[t] !== t)) continue;
+    // a piece that crosses the edge is measured in one stretch, so its box may reach beyond the canvas
+    const all = matesOf(t), sh = u => M.shift && M.shift[u] || [0, 0], n = all.reduce((q, u) => q + M.pix[u].length, 0), box = [Infinity, Infinity, -Infinity, -Infinity];
+    let x = 0, y = 0;
+    for (const u of all) {
+      const [dx, dy] = sh(u); for (const i of M.pix[u]) { x += i % R + dx; y += ((i / R) | 0) + dy; }
+      box[0] = Math.min(box[0], M.bx0[u] + dx); box[1] = Math.min(box[1], M.by0[u] + dy); box[2] = Math.max(box[2], M.bx1[u] + dx); box[3] = Math.max(box[3], M.by1[u] + dy);
+    }
     pieces.push({
-      id: t, colour: cols[t] < 0 ? null : toHex(cols[t]), lustre: lustreOf(cols[t]), area: px.length,
-      box: [M.bx0[t], M.by0[t], M.bx1[t], M.by1[t]], centre: [+(x / px.length).toFixed(1), +(y / px.length).toFixed(1)]
+      id: t, colour: cols[t] < 0 ? null : toHex(cols[t]), lustre: lustreOf(cols[t]), area: n,
+      box, centre: [+(x / n).toFixed(1), +(y / n).toFixed(1)]
     });
   }
-  return { version: 1, seed: st.seed, style: st.style, size: R, round: M.round, pieces };
+  return { version: 1, seed: st.seed, style: st.style, size: R, round: M.round, ...(M.seamless ? { seamless: true } : {}), pieces };
 }
 async function pngOf(data) {
   const c = document.createElement('canvas'); c.width = c.height = R;

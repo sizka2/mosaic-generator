@@ -14,7 +14,7 @@ function buildShape(sp) {
   return { x, y, r: size / Math.cos(Math.PI / m), sd: (px, py) => { let d = -1e9; for (let k = 0; k < m; k++) d = Math.max(d, (px - x) * nx[k] + (py - y) * ny[k]); return d - size; } };
 }
 
-function makeWaves(seedStr, count, round) {
+function makeWaves(seedStr, count, round, seam) {
   const rng = mulberry(hashStr(seedStr + '/waves')), out = [], RC = R / 2 - 2;
   const edgePt = () => {
     if (round) { const a = rng() * 6.2832; return [R / 2 + RC * Math.cos(a), R / 2 + RC * Math.sin(a), a]; }
@@ -22,6 +22,12 @@ function makeWaves(seedStr, count, round) {
     return side === 0 ? [u, 0, side] : side === 1 ? [R, u, side] : side === 2 ? [u, R, side] : [0, u, side];
   };
   for (let k = 0; k < count; k++) {
+    if (seam) { // leaves at the height it came in, and in the same direction
+      const down = rng() < .5, u = R * (0.1 + rng() * 0.8), at = (f, off) => { const q = clampIn(f * R, u + off, false, R * 0.06)[1]; return down ? [q, f * R] : [f * R, q]; };
+      const g = 0.25 + (rng() - .5) * 0.08, o1 = (rng() < .5 ? -1 : 1) * (0.08 + rng() * 0.12) * R, o2 = (rng() - .5) * 0.3 * R;
+      out.push({ pts: [at(0, 0), at(g, o1), at(0.5, o2), at(1 - g, -o1), at(1, 0)], alive: true });
+      continue;
+    }
     let a, b, tries = 0;
     do {
       a = edgePt(); b = edgePt(); tries++;
@@ -160,11 +166,15 @@ function tiledLabels(seedStr, N, round) {
   return { lab, count, g, kind, names: best.Z.map(z => z[4].name) };
 }
 
-function generate(seedStr, N, shape, counts, round) {
+function generate(seedStr, N, shape, counts, round, seamless) {
   counts = counts || {};
   const crystal = shape === 'crystal', tiled = shape === 'tiled' ? tiledLabels(seedStr, N, round) : null;
   const rng = mulberry(hashStr(seedStr));
-  const nz1 = makeNoise(rng), nz2 = makeNoise(rng), nz3 = makeNoise(rng);
+  const seam = !!seamless && !tiled; // tiled rows end in an ordinary joint at the edge
+  const nz1 = canvasNoise(makeNoise(rng), seam), nz2 = canvasNoise(makeNoise(rng), seam), nz3 = canvasNoise(makeNoise(rng), seam);
+  // the shortest way from one point to another, across the edge if need be, and a place on the canvas
+  const gapOf = d => seam ? d - R * Math.round(d / R) : d, wrap = v => seam ? ((v % R) + R) % R : v;
+  const apart = (ax, ay, bx, by) => Math.hypot(gapOf(ax - bx), gapOf(ay - by));
   // a round canvas is the disc inside the square; pieces are sized to fill the disc, not the square
   const RC = R / 2 - 2, outC = (x, y, pad) => round && Math.hypot(x - R / 2, y - R / 2) > RC + pad;
   const s = round ? RC * Math.sqrt(Math.PI / N) : R / Math.sqrt(N);
@@ -174,14 +184,14 @@ function generate(seedStr, N, shape, counts, round) {
   const motifs = [];
   const m = 1 + Math.floor(rng() * 3);
   for (let k = 0; k < m; k++) {
-    const rad = Math.max(R * (0.13 + rng() * 0.2) * (m === 1 ? 1.35 : 1), s * 2.4);
+    let rad = Math.max(R * (0.13 + rng() * 0.2) * (m === 1 ? 1.35 : 1), s * 2.4); if (seam) rad = Math.min(rad, R * 0.46);
     let x, y, tries = 0;
     do { x = R * (0.06 + rng() * 0.88); y = R * (0.06 + rng() * 0.88); tries++; }
-    while (tries < 40 && (motifs.some(o => Math.hypot(o.x - x, o.y - y) < (o.r + rad) * 0.9) || outC(x, y, -R * 0.1)));
+    while (tries < 40 && (motifs.some(o => apart(o.x, o.y, x, y) < (o.r + rad) * 0.9) || outC(x, y, -R * 0.1)));
     const kinds = crystal ? ['burst', 'geode', 'sun', 'burst'] : types;
     motifs.push({ x, y, r: rad, type: kinds[Math.floor(rng() * kinds.length)], dir: rng() < .5 ? 1 : -1, arms: 1 + Math.floor(rng() * 2) });
   }
-  const inside = (x, y, upto) => { for (let k = 0; k < upto; k++) { const o = motifs[k]; if (Math.hypot(x - o.x, y - o.y) < o.r) return true; } return false; };
+  const inside = (x, y, upto) => { for (let k = 0; k < upto; k++) { const o = motifs[k]; if (apart(x, y, o.x, o.y) < o.r) return true; } return false; };
 
   // whole geometric pieces set among the shards: circles, crescents, squares and triangles.
   // Each kind draws on its own random stream, so the same seed keeps every shape in place
@@ -246,11 +256,12 @@ function generate(seedStr, N, shape, counts, round) {
 
   // flowing orientation field (axial, so averaged in doubled-angle space)
   const baseAng = rng() * Math.PI, waveF = 1.1 + rng() * 1.8;
+  const around = seam ? [-R, 0, R] : [0];
   function flow(x, y) {
-    const a = baseAng + nz1(x / R * waveF, y / R * waveF) * 1.7;
+    const a = baseAng + nz1(x, y, waveF / R) * 1.7;
     let cx = Math.cos(2 * a) * 0.6, cy = Math.sin(2 * a) * 0.6;
-    for (const o of motifs) {
-      const dx = x - o.x, dy = y - o.y, r = Math.hypot(dx, dy) + 1e-6;
+    for (const o of motifs) for (const sx of around) for (const sy of around) {
+      const dx = x - o.x + sx, dy = y - o.y + sy, r = Math.hypot(dx, dy) + 1e-6;
       let t = Math.atan2(dy, dx) + Math.PI / 2;
       if (o.type === 'spiral') t += o.dir * 0.35;
       const w = 2.6 * Math.exp(-((r / (o.r * 1.7)) ** 2));
@@ -260,7 +271,7 @@ function generate(seedStr, N, shape, counts, round) {
   }
 
   let S = []; // seeds: x, y, a (angle of long axis), an (elongation), w (weight), f (fixed)
-  const add = (x, y, a, an, w, f) => { if ((C.length && inC(x, y, keepOut)) || outC(x, y, s)) return; if (x > -s && y > -s && x < R + s && y < R + s) S.push({ x, y, a, an, w, f }); };
+  const add = (x, y, a, an, w, f) => { x = wrap(x); y = wrap(y); if ((C.length && inC(x, y, keepOut)) || outC(x, y, s)) return; if (x > -s && y > -s && x < R + s && y < R + s) S.push({ x, y, a, an, w, f }); };
 
   if (!tiled) motifs.forEach((o, k) => {
     const ok = (x, y) => !inside(x, y, k);
@@ -360,21 +371,33 @@ function generate(seedStr, N, shape, counts, round) {
     const x = rng() * R, y = rng() * R;
     if (outC(x, y, 0) || inside(x, y, motifs.length) || (C.length && inC(x, y, keepOut))) continue;
     if (crystal) add(x, y, 0, 1, 1, false); // compact facets, no stretching
-    else add(x, y, flow(x, y), 1.25 + 0.25 * nz3(x / s * 0.6, y / s * 0.6), 1 + 0.12 * nz3(x / s * 0.45 + 50, y / s * 0.45), false);
+    else add(x, y, flow(x, y), 1.25 + 0.25 * nz3(x, y, 0.6 / s), 1 + 0.12 * nz3(x, y, 0.45 / s, 50), false);
     i++;
   }
 
   const n = tiled ? tiled.count : S.length; // tiled pieces are laid already, with no seeds to grow them from
-  const SX = new Float32Array(n), SY = new Float32Array(n), SC = new Float32Array(n), SN = new Float32Array(n), IA = new Float32Array(n), IB = new Float32Array(n), IW = new Float32Array(n);
-  const load = () => S.forEach((p, i) => { SX[i] = p.x; SY[i] = p.y; SC[i] = Math.cos(p.a); SN[i] = Math.sin(p.a); IA[i] = 1 / (p.an * p.an); IB[i] = p.an * p.an; IW[i] = 1 / (p.w * p.w); if (crystal) IA[i] = IB[i] = IW[i] = 1; }); // crystal: plain distance, so every edge is straight
+  let nS = n, src = null; // on a seamless canvas, seeds near an edge also count beyond the opposite one: src says whose copy each is
+  let SX, SY, SC, SN, IA, IB, IW;
+  const size = k => { SX = new Float32Array(k); SY = new Float32Array(k); SC = new Float32Array(k); SN = new Float32Array(k); IA = new Float32Array(k); IB = new Float32Array(k); IW = new Float32Array(k); };
+  size(n);
+  const copies = () => {
+    const all = S.slice(), pad = 4 * s; src = S.map((_, i) => i);
+    S.forEach((q, i) => { for (const sx of around) for (const sy of around) {
+      const x = q.x + sx, y = q.y + sy;
+      if ((sx || sy) && x > -pad && y > -pad && x < R + pad && y < R + pad) { all.push({ ...q, x, y }); src.push(i); }
+    } });
+    if (all.length !== nS) size(nS = all.length);
+    return all;
+  };
+  const load = () => (seam ? copies() : S).forEach((p, i) => { SX[i] = p.x; SY[i] = p.y; SC[i] = Math.cos(p.a); SN[i] = Math.sin(p.a); IA[i] = 1 / (p.an * p.an); IB[i] = p.an * p.an; IW[i] = 1 / (p.w * p.w); if (crystal) IA[i] = IB[i] = IW[i] = 1; }); // crystal: plain distance, so every edge is straight
   const G = s, gw = Math.ceil(R / G) + 4;
   let cellStart, cellItems;
   function buildGrid() {
-    const cnt = new Int32Array(gw * gw + 1), cell = new Int32Array(n);
-    for (let i = 0; i < n; i++) { const cx = Math.min(gw - 1, Math.max(0, Math.floor(SX[i] / G) + 2)), cy = Math.min(gw - 1, Math.max(0, Math.floor(SY[i] / G) + 2)); cell[i] = cy * gw + cx; cnt[cell[i] + 1]++; }
+    const cnt = new Int32Array(gw * gw + 1), cell = new Int32Array(nS);
+    for (let i = 0; i < nS; i++) { const cx = Math.min(gw - 1, Math.max(0, Math.floor(SX[i] / G) + 2)), cy = Math.min(gw - 1, Math.max(0, Math.floor(SY[i] / G) + 2)); cell[i] = cy * gw + cx; cnt[cell[i] + 1]++; }
     for (let i = 0; i < gw * gw; i++) cnt[i + 1] += cnt[i];
-    cellStart = cnt.slice(); cellItems = new Int32Array(n); const fill = cnt.slice();
-    for (let i = 0; i < n; i++) cellItems[fill[cell[i]]++] = i;
+    cellStart = cnt.slice(); cellItems = new Int32Array(nS); const fill = cnt.slice();
+    for (let i = 0; i < nS; i++) cellItems[fill[cell[i]]++] = i;
   }
   function nearest(x, y, anywhere) {
     const cx = Math.floor(x / G) + 2, cy = Math.floor(y / G) + 2;
@@ -389,7 +412,7 @@ function generate(seedStr, N, shape, counts, round) {
           if (d < bd) { bd = d; best = i; }
         }
       }
-    if (best < 0 && anywhere) for (let i = 0; i < n; i++) { const d = (x - SX[i]) ** 2 + (y - SY[i]) ** 2; if (d < bd) { bd = d; best = i; } } // nothing close by: look everywhere
+    if (best < 0 && anywhere) for (let i = 0; i < nS; i++) { const d = (x - SX[i]) ** 2 + (y - SY[i]) ** 2; if (d < bd) { bd = d; best = i; } } // nothing close by: look everywhere
     return best;
   }
 
@@ -401,12 +424,14 @@ function generate(seedStr, N, shape, counts, round) {
     for (let py = 0; py < LR; py++) for (let px = 0; px < LR; px++) {
       const x = (px + .5) * sc, y = (py + .5) * sc;
       if ((C.length && inC(x, y, 0)) || outC(x, y, 0)) continue; // shapes are already laid; shards pack around them
-      const i = nearest(x, y);
-      if (i >= 0) { sx[i] += x; sy[i] += y; ct[i]++; }
+      const j = nearest(x, y); if (j < 0) continue;
+      const i = src ? src[j] : j;
+      if (src) { sx[i] += x + S[i].x - SX[j]; sy[i] += y + S[i].y - SY[j]; } else { sx[i] += x; sy[i] += y; }
+      ct[i]++;
     }
     for (let i = 0; i < n; i++) {
       const p = S[i]; if (p.f || !ct[i]) continue;
-      const x = sx[i] / ct[i], y = sy[i] / ct[i];
+      const x = wrap(sx[i] / ct[i]), y = wrap(sy[i] / ct[i]);
       if (!inside(x, y, motifs.length) && !(C.length && inC(x, y, keepOut))) { p.x = x; p.y = y; if (!crystal) p.a = flow(x, y); }
     }
     load(); buildGrid();
@@ -422,8 +447,9 @@ function generate(seedStr, N, shape, counts, round) {
   });
   const wa = crystal ? 0 : s * 0.3, wf = 1 / (s * 1.25);
   for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
-    const qx = x + .5 + wa * nz2(x * wf, y * wf), qy = y + .5 + wa * nz2(x * wf + 37.1, y * wf - 11.3);
+    const qx = x + .5 + wa * nz2(x, y, wf), qy = y + .5 + wa * nz2(x, y, wf, 37.1, -11.3);
     lab[y * R + x] = outC(x + .5, y + .5, 0) ? OUTL : C.length && cm[y * R + x] >= 0 ? cm[y * R + x] : tiled ? tiled.lab[y * R + x] : nearest(qx, qy, counts.fillGaps);
+    if (src && lab[y * R + x] >= 0 && lab[y * R + x] < nS && !(C.length && cm[y * R + x] >= 0)) lab[y * R + x] = src[lab[y * R + x]];
   }
 
   // keep each piece in one connected part; fold stray crumbs and specks into a neighbour
@@ -437,7 +463,8 @@ function generate(seedStr, N, shape, counts, round) {
     while (sp) {
       const p = stack[--sp]; size++;
       const x = p % R;
-      const nbs = [x > 0 ? p - 1 : -1, x < R - 1 ? p + 1 : -1, p - R, p + R];
+      const nbs = seam ? [x > 0 ? p - 1 : p + R - 1, x < R - 1 ? p + 1 : p - R + 1, p < R ? p + R * R - R : p - R, p >= R * R - R ? p - R * R + R : p + R]
+        : [x > 0 ? p - 1 : -1, x < R - 1 ? p + 1 : -1, p - R, p + R];
       for (const q of nbs) {
         if (q < 0 || q >= R * R) continue;
         if (lab[q] === l) { if (comp[q] < 0) { comp[q] = id; stack[sp++] = q; } }
@@ -454,8 +481,25 @@ function generate(seedStr, N, shape, counts, round) {
     if (l < n && (bestC[l] !== c || cSize[c] < minA) && cNb[c] >= 0) lab[i] = cNb[c];
   }
 
+  // seamless: note where pieces cross the edge (columns and rows of the canvas), then give each part on the canvas its own label
+  let cross = null, nP = nL;
+  if (seam) {
+    cross = { x: new Uint8Array(R), y: new Uint8Array(R) };
+    for (let k = 0; k < R; k++) { cross.y[k] = lab[k * R] < n && lab[k * R] === lab[k * R + R - 1]; cross.x[k] = lab[k] < n && lab[k] === lab[R * R - R + k]; }
+    const whole = lab.slice(), used = new Uint8Array(nL), done = new Uint8Array(R * R);
+    for (let i0 = 0; i0 < R * R; i0++) {
+      if (done[i0]) continue;
+      const l = whole[i0], id = used[l] && l < n ? nP++ : l; used[l] = 1;
+      let sp = 0; stack[sp++] = i0; done[i0] = 1;
+      while (sp) {
+        const q = stack[--sp], x = q % R; lab[q] = id;
+        for (const o of [x > 0 ? q - 1 : -1, x < R - 1 ? q + 1 : -1, q - R, q + R]) if (o >= 0 && o < R * R && !done[o] && whole[o] === l) { done[o] = 1; stack[sp++] = o; }
+      }
+    }
+  }
+
   // compact labels to tiles 0..T-1
-  const remap = new Int32Array(nL).fill(-1); let T = 0;
+  const remap = new Int32Array(nP).fill(-1); let T = 0;
   for (let i = 0; i < R * R; i++) { const l = lab[i]; if (remap[l] < 0) remap[l] = T++; lab[i] = remap[l]; }
 
   // the shapes, by tile; and a base layer where the shards carry on beneath the shapes
@@ -474,13 +518,13 @@ function generate(seedStr, N, shape, counts, round) {
     alpha = new Uint8Array(R * R);
     for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) alpha[y * R + x] = 255 * Math.min(1, Math.max(0, RC - Math.hypot(x + .5 - R / 2, y + .5 - R / 2) + .5));
   }
-  const mo = { T, lab, base, shapes, isShape, s, gap: s * 0.45, sheen, gwid, bev, grain, tex, round: !!round, rc: RC, out, alpha,
-    seed: seedStr, base0: base.slice(), shapes0: shapes.map(q => ({ sp: { ...q.sp } })), waveCtl0: makeWaves(seedStr, Math.round(counts.wave || 0), round) };
+  const mo = { T, lab, base, shapes, isShape, s, gap: s * 0.45, sheen, gwid, bev, grain, tex, round: !!round, seamless: !!seamless, cross, rc: RC, out, alpha,
+    seed: seedStr, base0: base.slice(), shapes0: shapes.map(q => ({ sp: { ...q.sp } })), waveCtl0: makeWaves(seedStr, Math.round(counts.wave || 0), round, !!seamless) };
   for (let t = 0; t < T; t++) sheen[t] = (rng() - .5) * 0.08;
   for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
     const i = y * R + x;
-    grain[i] = nz3(x * 0.45, y * 0.45) * 0.025 + nz1(x * 0.09, y * 0.09) * 0.02;
-    tex[i] = nz2(x * 0.035 + 91, y * 0.035 - 17) * 0.6 + nz1(x * 0.12 + 40, y * 0.12) * 0.4;
+    grain[i] = nz3(x, y, 0.45) * 0.025 + nz1(x, y, 0.09) * 0.02;
+    tex[i] = nz2(x, y, 0.035, 91, -17) * 0.6 + nz1(x, y, 0.12, 40) * 0.4;
   }
   const F = () => new Float32Array(R * R);
   return Object.assign(mo, { AL: F(), SH: F(), SP: F(), GN: F(), GL: F() });

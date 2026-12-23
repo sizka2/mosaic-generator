@@ -56,7 +56,7 @@ function indexStitches(tp) {
 }
 // a piece's yarn colour: dyed wool, a little softer than the paint
 function setTapColour(tp, t) {
-  const c = cols[t];
+  const c = colAt(t);
   let r, g, b;
   if (c < 0) [r, g, b] = BLANK;
   else {
@@ -108,13 +108,15 @@ function wideSeams(tp) {
 // pixel and its label.
 function nacre() {
   if (M.nac) return M.nac;
-  const { T, lab, out } = M, rng = mulberry(hashStr(st.seed + '/nacre')), n1 = makeNoise(rng), n2 = makeNoise(rng);
+  const { T, lab, out } = M, rng = mulberry(hashStr(st.seed + '/nacre')), { lead, shift } = M, n1 = makeNoise(rng), n2 = makeNoise(rng);
   const tint = new Float32Array(R * R * 3), lum = new Float32Array(R * R);
   const ca = new Float32Array(T), sa = new Float32Array(T), ou = new Float32Array(T), ov = new Float32Array(T), ph = new Float32Array(T);
   for (let t = 0; t < T; t++) { const a = rng() * 6.2832; ca[t] = Math.cos(a); sa[t] = Math.sin(a); ou[t] = rng() * 200; ov[t] = rng() * 200; ph[t] = rng(); }
+  if (lead) for (let t = 0; t < T; t++) for (const a of [ca, sa, ou, ov, ph]) if (lead[t] !== t) a[t] = a[lead[t]];
   const f = 1 / Math.min(70, Math.max(26, M.s)); // the pattern follows the piece size, within limits
   const grow = i => {
-    const t = lab[i], x = i % R, y = (i / R) | 0; if (t === out) return;
+    const t = lab[i]; let x = i % R, y = (i / R) | 0; if (t === out) return;
+    if (shift && shift[t]) { x += shift[t][0]; y += shift[t][1]; }
     const u = (x * ca[t] + y * sa[t]) * f + ou[t], v0 = (y * ca[t] - x * sa[t]) * f + ov[t];
     const swell = n1(u * 0.9, v0 * 0.9), v = v0 + swell * 0.42 + n2(u * 2.1, v0 * 2.1) * 0.1; // growth layers bend gently
     const broad = n2(u * 0.35 + 50, v * 2.2), fine = n1(u * 0.7 + 90, v * 8), hair = n2(u * 1.3 + 20, v * 19);
@@ -129,9 +131,10 @@ function nacre() {
 // Granite: fine light and dark flecks over the whole canvas, about -1 to 1, for ceramic pieces with extra lustre
 function granite() {
   if (M.granite) return M.granite;
-  const rng = mulberry(hashStr(st.seed + '/granite')), n1 = makeNoise(rng), n2 = makeNoise(rng), out = new Float32Array(R * R);
+  const seam = !!M.cross;
+  const rng = mulberry(hashStr(st.seed + '/granite')), n1 = canvasNoise(makeNoise(rng), seam), n2 = canvasNoise(makeNoise(rng), seam), out = new Float32Array(R * R);
   for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
-    const a = n1(x * 0.42, y * 0.42), b = n2(x * 0.7 + 31, y * 0.7 - 12);
+    const a = n1(x, y, 0.42), b = n2(x, y, 0.7, 31, -12);
     out[y * R + x] = smooth(0.3, 0.6, a) - smooth(0.25, 0.6, -b) + b * 0.25;
   }
   return (M.granite = out);
@@ -155,7 +158,7 @@ function fitDistances([w1, w2], rows, touched) {
     near[i] = v; wire[i] = g; if (touched) touched(i);
   }
 }
-const deepest = t => { const { near } = M; let v = 0; for (const i of M.pix[t]) if (near[i] > v) v = near[i]; return v; };
+const deepest = t => { const { near } = M; let v = 0; for (const u of matesOf(t)) for (const i of M.pix[u]) if (near[i] > v) v = near[i]; return v; };
 // where the light through a piece of glass stops growing: over a narrow band near the frame, not the whole piece
 const glassBand = (t, w1) => Math.min(Math.max(deepest(t), w1 + 3), w1 + 2 + M.bev * 0.9);
 // one function per style: lights pixel i, at distance d from the nearest joint; dot: how far its bevel faces the light
@@ -200,7 +203,8 @@ function shadeBox(light, x0, y0, x1, y1) {
   const D = M.near;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * R + x, d = D[i];
-    const gx = (x < R - 1 ? D[i + 1] : d) - (x > 0 ? D[i - 1] : d), gy = (y < R - 1 ? D[i + R] : d) - (y > 0 ? D[i - R] : d);
+    const inner = x > 0 && y > 0 && x < R - 1 && y < R - 1;
+    const gx = inner ? D[i + 1] - D[i - 1] : D[stepX(i, 1)] - D[stepX(i, -1)], gy = inner ? D[i + R] - D[i - R] : D[stepY(i, 1)] - D[stepY(i, -1)];
     light(i, d, (gx + gy) * 0.7071 / (Math.hypot(gx, gy) || 1));
   }
 }
@@ -229,6 +233,7 @@ function shade(style) {
     for (let c = 0; c < tp.C * tp.C; c++) shadeStitch(tp, c);
     return;
   }
+  if (M.lead) for (let t = 0; t < M.T; t++) M.sheen[t] = M.sheen[M.lead[t]];
   const w = jointWidths(style);
   M.near = M.near || new Float32Array(R * R); M.wire = M.wire || new Float32Array(R * R);
   fitDistances(w, spans(true));
@@ -241,7 +246,8 @@ function repaint() { shade(st.style); paintAll(); dirty = [0, 0, R - 1, R - 1]; 
 // Bring everything up to date with the pieces as they are now, touching only what changed since the last time.
 // The result is the same, to the last bit, as derive() and repaint().
 function updateSurface() {
-  if (M.shaded !== lookKey()) { restamp(); derive(M); repaint(); return; }
+  if (M.shaded !== lookKey() || M.cross) { // the shortcuts below stop at the edge of the canvas
+    restamp(); derive(M); repaint(); return; }
   const { lab } = M, was = lab.slice(), J = joints(), oldBits = J.bits;
   restamp();
   const bits = J.bits = lineBits();
@@ -311,7 +317,7 @@ function paintTile(t) {
     for (let k = tp.tStart[t]; k < tp.tStart[t + 1]; k++) paintCell(tp, tp.tCells[k]);
     grow(t); return;
   }
-  const c = cols[t], d = img.data, glass = st.style === 'glass';
+  const c = colAt(t), d = img.data, glass = st.style === 'glass';
   let r, g, b;
   if (c < 0) [r, g, b] = BLANK; else { r = c >> 16 & 255; g = c >> 8 & 255; b = c & 255; }
   if (glass) { // light through glass: a touch more saturated and brighter
@@ -368,8 +374,14 @@ function compose() {
     b2x.globalCompositeOperation = 'copy'; b2x.imageSmoothingQuality = 'high'; b2x.drawImage(b1, 0, 0, 64, 64);
     ctx.imageSmoothingQuality = 'high';
     ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = near * k; ctx.drawImage(b1, 0, 0, R, R);
-    ctx.globalAlpha = far * k; ctx.drawImage(b2, 0, 0, R, R);
+    const spread = c => { // seamless: the light also spreads across the edges
+      if (!M.cross) { ctx.drawImage(c, 0, 0, R, R); return; }
+      const n = c.width, w = document.createElement('canvas'); w.width = w.height = n + 8;
+      const x = w.getContext('2d'); for (const dy of [-n, 0, n]) for (const dx of [-n, 0, n]) x.drawImage(c, dx + 4, dy + 4);
+      ctx.drawImage(w, 4, 4, n, n, 0, 0, R, R);
+    };
+    ctx.globalAlpha = near * k; spread(b1);
+    ctx.globalAlpha = far * k; spread(b2);
     // the light layers are opaque: keep them off the clear corners of a round canvas
     if (M.round) { ctx.globalCompositeOperation = 'destination-in'; ctx.globalAlpha = 1; ctx.drawImage(base, 0, 0); }
   }

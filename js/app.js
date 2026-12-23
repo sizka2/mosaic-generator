@@ -11,8 +11,9 @@ function updateInfo() {
   let n = 0, np = 0, ns = 0;
   for (let t = 0; t < M.T; t++) {
     if (!M.pix[t].length || t === M.out) continue; // a deleted shape, a piece hidden under one, or outside the disc
+    if (M.lead && M.lead[t] !== t) continue; // counted with the rest of its piece
     if (M.isShape[t]) ns++; else np++;
-    if (cols[t] >= 0) n++;
+    if (colAt(t) >= 0) n++;
   }
   $('info').innerHTML = '';
   const b = document.createElement('b'); b.textContent = np.toLocaleString() + ' pieces' + (ns ? ' + ' + ns + (ns === 1 ? ' shape' : ' shapes') : '');
@@ -28,10 +29,10 @@ const tileAt = (x, y) => {
 let stroke = null;
 function touchTile(t) {
   if (t === M.out || stroke.map.has(t)) return;
-  const before = cols[t], after = st.tool === 'erase' ? -1 : paintColour();
-  if (st.tool === 'erase' && before < 0) return;
-  stroke.map.set(t, [before, after]);
-  cols[t] = after; paintTile(t);
+  const after = st.tool === 'erase' ? -1 : paintColour(), all = matesOf(t);
+  if (st.tool === 'erase' && colAt(t) < 0) return;
+  for (const u of all) { stroke.map.set(u, [cols[u], after]); cols[u] = after; }
+  all.forEach(paintTile);
 }
 function dab(x, y) {
   const rad = st.size;
@@ -56,12 +57,15 @@ function endStroke() {
 function bucket(x, y) {
   const t0 = tileAt(x, y);
   if (t0 === M.out) return;
-  if (cols[t0] >= 0) { flashTip('Bucket fills uncoloured pieces — erase this one first to refill it'); return; }
+  if (colAt(t0) >= 0) { flashTip('Bucket fills uncoloured pieces — erase this one first to refill it'); return; }
   const near = neighbours(), seen = new Uint8Array(M.T), q = [t0], ids = [], before = [], after = [];
   seen[t0] = 1;
   while (q.length) {
-    const t = q.pop(); ids.push(t); before.push(-1); after.push(paintColour());
-    for (const u of near[t]) if (!seen[u] && cols[u] < 0 && u !== M.out) { seen[u] = 1; q.push(u); }
+    const t = q.pop(), c = paintColour();
+    for (const w of matesOf(t)) {
+      seen[w] = 1; ids.push(w); before.push(cols[w]); after.push(c);
+      for (const u of near[w]) if (!seen[u] && colAt(u) < 0 && u !== M.out) { for (const v of matesOf(u)) seen[v] = 1; q.push(u); }
+    }
   }
   applyOp(ids, after); commit(ids, before, after);
 }
@@ -167,7 +171,7 @@ function pickShape(s) {
 document.querySelectorAll('[data-shape]').forEach(b => b.addEventListener('click', () => pickShape(b.dataset.shape)));
 let pendingCanvas = 'square';
 function pickCanvas(c) {
-  pendingCanvas = c === 'round' ? 'round' : 'square';
+  pendingCanvas = ['round', 'seamless'].includes(c) ? c : 'square';
   document.querySelectorAll('[data-canvas]').forEach(b => b.setAttribute('aria-pressed', b.dataset.canvas === pendingCanvas));
 }
 document.querySelectorAll('[data-canvas]').forEach(b => b.addEventListener('click', () => pickCanvas(b.dataset.canvas)));
@@ -185,7 +189,7 @@ function applyBackground(groutChanged) {
   if (!M || bgRaf) return;
   bgRaf = requestAnimationFrame(() => {
     // grout touches every piece; a new blank colour only touches uncoloured ones
-    for (let t = 0; t < M.T; t++) if (bgGrout || cols[t] < 0) paintTile(t);
+    for (let t = 0; t < M.T; t++) if (bgGrout || colAt(t) < 0) paintTile(t);
     bgRaf = 0; bgGrout = false;
   });
 }
@@ -346,7 +350,7 @@ function start(data) {
   if (d && d.fillGaps === undefined) st.fillGaps = false;
   st.n = Math.min(3000, Math.max(80, st.n));
   if (st.shape === 'crystal2') { st.shape = 'crystal'; if (!d || d.circles === undefined) st.circles = 8; } // structures that no longer exist, in saved mosaics
-  if (st.canvas !== 'round') st.canvas = 'square';
+  if (!['round', 'seamless'].includes(st.canvas)) st.canvas = 'square';
   if (!['crystal', 'tiled'].includes(st.shape)) st.shape = 'organic';
   for (const k of SHAPES) st[k] = Math.min(+$(k).max, Math.max(0, Math.round(st[k])));
   const sz = defSizes();

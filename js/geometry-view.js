@@ -115,7 +115,7 @@ function drawGeoLayer(k, px) {
 function flatPieces() {
   const c = document.createElement('canvas'); c.width = c.height = R;
   const x = c.getContext('2d'), im = x.createImageData(R, R), px = new Uint32Array(im.data.buffer), pack = (r, g, b) => (255 << 24 | b << 16 | g << 8 | r) >>> 0;
-  const of = Array.from(cols, (v, t) => t === M.out ? 0 : v < 0 ? pack(...BLANK) : pack(v >> 16 & 255, v >> 8 & 255, v & 255));
+  const of = Array.from(cols, (_, t) => colAt(t)).map((v, t) => t === M.out ? 0 : v < 0 ? pack(...BLANK) : pack(v >> 16 & 255, v >> 8 & 255, v & 255));
   for (let i = 0; i < R * R; i++) px[i] = of[M.lab[i]];
   x.putImageData(im, 0, 0); return c;
 }
@@ -163,7 +163,7 @@ function drawOverlay() {
   const r = 3.2 * px;
   octx.beginPath();
   if (!st.hideVerts) G.V.forEach((v, i) => {
-    if (v.dead || isCorner(v) || (sel && sel.type === 'v' && sel.id === i) || underShape(v.x, v.y) || (G.waveV && G.waveV.has(i))) return;
+    if (v.dead || isCorner(v) || fixedVert(v) || (sel && sel.type === 'v' && sel.id === i) || underShape(v.x, v.y) || (G.waveV && G.waveV.has(i))) return;
     if (drag && drag.type === 'v' && drag.id === i) return;
     octx.moveTo(v.x + r, v.y); octx.arc(v.x, v.y, r, 0, 6.2832);
   });
@@ -311,7 +311,7 @@ function mergeRegion(x, y) {
   const r = regionAt(x, y);
   if (!r) { flashTip('Not enclosed — there is a gap in the lines around this, or no line'); return; }
   const op = opRemoveSides(insideSides(r.F)); hover = null;
-  if (op) commitGeo(op); else flashTip('Nothing left to merge in this region');
+  if (op) commitGeo(op); else flashTip(M.seamless && insideSides(r.F).some(id => fixedVert(G.V[G.E[id].a]) || fixedVert(G.V[G.E[id].b])) ? EDGE_STAYS : 'Nothing left to merge in this region');
 }
 // --- free lines: from the pointer's path to a few points on a smooth curve ---
 const strokeLen = p => { let L = 0; for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return L; };
@@ -401,6 +401,8 @@ function boxLine(kind, [ax, ay], [bx, by]) {
     : Array.from({ length: 12 }, (_, i) => [cx + rx * Math.cos(i * Math.PI / 6), cy + ry * Math.sin(i * Math.PI / 6)]);
   return { pts, alive: true, free: true, closed: true, corners: kind === 'rect' ? [0, 1, 2, 3] : [] };
 }
+// on the edge of a seamless mosaic, where both sides must stay as they are
+const fixedVert = v => M.seamless && onBorder(v);
 // is this corner hidden? Those on waves and lines and the pattern's own have a setting each
 const hiddenVert = i => G.waveV && G.waveV.has(i) ? st.hideLineVerts || bareVert(i) : st.hideVerts;
 // a corner on a line whose other sides have been deleted: nothing left to pick there
@@ -416,7 +418,7 @@ function hitTest(x, y) {
   if (best) return best;
   bd = tol * 0.8;
   G.V.forEach((v, i) => {
-    if (v.dead || isCorner(v) || hiddenVert(i)) return;
+    if (v.dead || isCorner(v) || fixedVert(v) || hiddenVert(i)) return;
     const d = Math.hypot(v.x - x, v.y - y);
     if (d < bd && !underShape(v.x, v.y)) { bd = d; best = { type: 'v', id: i }; }
   });
@@ -675,7 +677,7 @@ function deleteSel(whole) {
     sel = null; commitWave(before);
   }
   else if (sel.type === 's') { const op = opDeleteShape(sel.id); sel = null; if (op) commitGeo(op); }
-  else if (sel.type === 'e') { const op = opRemoveSides([sel.id]); if (!op) { flashTip('That would break a wave or line'); return; } sel = null; commitGeo(op); }
+  else if (sel.type === 'e') { const op = opRemoveSides([sel.id]); if (!op) { const e = G.E[sel.id]; flashTip(fixedVert(G.V[e.a]) || fixedVert(G.V[e.b]) ? EDGE_STAYS : 'That would break a wave or line'); return; } sel = null; commitGeo(op); }
   else { const r = deleteVertex(sel.id); if (r.err) { flashTip(r.err); return; } sel = null; commitGeo(r); }
   syncSel();
 }

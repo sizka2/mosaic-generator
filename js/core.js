@@ -21,12 +21,27 @@ function makeNoise(rng) {
   for (let i = 0; i < 256; i++) { P[i] = i; V[i] = rng() * 2 - 1; }
   for (let i = 255; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = P[i]; P[i] = P[j]; P[j] = t; }
   for (let i = 0; i < 256; i++) P[i + 256] = P[i];
-  return (x, y) => {
+  const noise = (x, y) => {
     const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, X = xi & 255, Y = yi & 255;
     const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
     const a = V[P[P[X] + Y]], b = V[P[P[X + 1] + Y]], c = V[P[P[X] + Y + 1]], d = V[P[P[X + 1] + Y + 1]];
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
   };
+  // the same kind of noise, repeating every `per` units
+  const wrap = (v, per) => ((v % per) + per) % per & 255;
+  noise.loop = (x, y, per) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const X = P[wrap(xi, per)], X1 = P[wrap(xi + 1, per)], Y = wrap(yi, per), Y1 = wrap(yi + 1, per);
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const a = V[P[X + Y]], b = V[P[X1 + Y]], c = V[P[X + Y1]], d = V[P[X1 + Y1]];
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  };
+  return noise;
+}
+// Noise over the canvas at a frequency per pixel; on a seamless canvas the frequency is adjusted a little so that it joins up
+function canvasNoise(n, seam) {
+  if (!seam) return (x, y, f, ox = 0, oy = 0) => n(x * f + ox, y * f + oy);
+  return (x, y, f, ox = 0, oy = 0) => { const per = Math.max(1, Math.round(f * R)), g = per / R; return n.loop(x * g + ox, y * g + oy, per); };
 }
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -100,4 +115,9 @@ const TIPS = {
 };
 const BOX = { ellipse: 'Circle', rect: 'Square' }; // tools dragged from corner to corner, and what each snaps to
 // the Geometry view is simply where these tools live; everything else belongs to the Canvas view
+// A seamless mosaic carries on across the edges of its canvas. A piece that crosses an edge is kept as two parts (four in a
+// corner), which are pieces to everything that works on the flat canvas. M.lead says which part a piece takes its colour
+// from, M.mates which parts belong with it (see joinParts in graph.js).
+const colAt = t => cols[M.lead ? M.lead[t] : t];
+const matesOf = t => M.mates && M.mates[t] || [t];
 const isGeo = () => ['edit', 'move', 'line', 'free', 'ellipse', 'rect', 'merge'].includes(st.tool);

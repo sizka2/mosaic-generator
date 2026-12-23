@@ -12,7 +12,37 @@ function derive(m) {
   }
   const pix = Array.from({ length: T }, (_, t) => all.subarray(start[t], start[t + 1]));
   Object.assign(m, { pix, bx0, by0, bx1, by1, adj: null, joints: null, nac: null, tap: null, shaded: null });
+  joinParts(m);
 }
+// Seamless: which parts of pieces belong together across the edge, worked out from where they meet, because pieces may have
+// been merged since. m.mates: the parts of each piece that has several; m.lead: the largest of them; m.shift: how far each
+// part lies from the lead's side of the canvas, so that a piece can be measured as a whole
+function joinParts(m) {
+  m.lead = m.mates = m.shift = null; if (!m.cross) return;
+  const { T, lab, pix, cross } = m, met = new Map(), links = Array.from({ length: T }, () => []);
+  const meet = (a, b, dx, dy) => { const k = (a * T + b) * 2 + (dx ? 1 : 0), q = met.get(k); if (q) q.n++; else met.set(k, { a, b, dx, dy, n: 1 }); };
+  for (let k = 0; k < R; k++) {
+    if (cross.y[k]) meet(lab[k * R + R - 1], lab[k * R], R, 0);
+    if (cross.x[k]) meet(lab[R * R - R + k], lab[k], 0, R);
+  }
+  for (const { a, b, dx, dy, n } of met.values()) { // joints may have shifted by a pixel or two at their very end
+    if (n < 3 && n < Math.min(pix[a].length, pix[b].length) / 4) continue;
+    links[a].push([b, dx, dy]); links[b].push([a, -dx, -dy]);
+  }
+  m.lead = Int32Array.from({ length: T }, (_, t) => t); m.mates = new Array(T).fill(null); m.shift = new Array(T).fill(null);
+  const seen = new Uint8Array(T);
+  for (let t = 0; t < T; t++) {
+    if (seen[t] || !links[t].length) continue;
+    const group = [t], at = new Map([[t, [0, 0]]]); seen[t] = 1;
+    for (let k = 0; k < group.length; k++) for (const [u, dx, dy] of links[group[k]]) if (!seen[u]) { const o = at.get(group[k]); seen[u] = 1; at.set(u, [o[0] + dx, o[1] + dy]); group.push(u); }
+    if (group.length < 2) continue;
+    const lead = group.reduce((a, b) => pix[b].length > pix[a].length ? b : a), o = at.get(lead);
+    for (const u of group) { m.lead[u] = lead; m.mates[u] = group; m.shift[u] = [at.get(u)[0] - o[0], at.get(u)[1] - o[1]]; }
+  }
+}
+// the pixel beside pixel i, one step across or down, going round the edges of a seamless canvas (otherwise i itself there)
+const stepX = (i, d) => { const x = (i & R - 1) + d; return x >= 0 && x < R ? i + d : M.cross ? i + d - R * d : i; };
+const stepY = (i, d) => { const k = i + R * d; return k >= 0 && k < R * R ? k : M.cross ? k - R * R * d : i; };
 // the same for a few changed pixels; was: the labels before
 function rederive(changed, was) {
   const { lab, pix, bx0, by0, bx1, by1 } = M, tiles = new Set();
@@ -42,6 +72,7 @@ function neighbours() {
     if (x < R - 1) meet(lab[i], lab[i + 1]);
     if (y < R - 1) meet(lab[i], lab[i + R]);
   }
+  if (M.cross) for (let k = 0; k < R; k++) { meet(lab[k * R], lab[k * R + R - 1]); meet(lab[k], lab[R * R - R + k]); }
   return (M.adj = adj);
 }
 
@@ -102,7 +133,11 @@ function lineBits() {
 // .5 for a pixel beside a joint of the kind asked for (line: 1 or 0), otherwise far away
 function jointSeed(lab, bits, line, i) {
   const x = i & R - 1, y = (i / R) | 0, l = lab[i];
-  if (!line && (x === 0 || y === 0 || x === R - 1 || y === R - 1)) return .5;
+  if (!line && (x === 0 || y === 0 || x === R - 1 || y === R - 1)) {
+    if (!M.cross) return .5;
+    const own = M.lead[l], parts = k => M.lead[lab[k]] !== own;
+    if ((x === 0 && parts(i + R - 1)) || (x === R - 1 && parts(i - R + 1)) || (y === 0 && parts(i + R * R - R)) || (y === R - 1 && parts(i - R * R + R))) return .5;
+  }
   return (x < R - 1 && lab[i + 1] !== l && (bits[i] & 1) === line) || (x > 0 && lab[i - 1] !== l && (bits[i - 1] & 1) === line)
     || (y < R - 1 && lab[i + R] !== l && bits[i] >> 1 === line) || (y > 0 && lab[i - R] !== l && bits[i - R] >> 1 === line) ? .5 : 1e9;
 }
@@ -111,6 +146,12 @@ function distanceField(bits, line) {
   const F = () => new Float32Array(R * R), f = { line, seed: F(), half: F(), D: F() };
   for (let i = 0; i < R * R; i++) f.seed[i] = jointSeed(M.lab, bits, line, i);
   sweep(f.half, f.D, -1, sweep(f.seed, f.half, 1, spans(true)));
+  if (M.cross) { // once more, letting distances in from the opposite edges
+    const { D, seed } = f, was = D.slice(), Q = 1.4142;
+    const edge = i => { for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) if (dx || dy) { const k = dy ? stepY(dx ? stepX(i, dx) : i, dy) : stepX(i, dx), v = was[k] + (dx && dy ? Q : 1); if (v < seed[i]) seed[i] = v; } };
+    for (let k = 0; k < R; k++) { edge(k); edge(R * R - R + k); edge(k * R); edge(k * R + R - 1); }
+    sweep(f.half, D, -1, sweep(seed, f.half, 1, spans(true)));
+  }
   return f;
 }
 function updateField(f, bits, changed) {
@@ -377,6 +418,7 @@ function planMove(v, x, y) {
   const V0 = G.V[v];
   if (V0.dead || isCorner(V0)) return null;
   if (M.round && V0.e.some(id => isBorderEdge(G.E[id]))) return null; // points on the rim of a round canvas stay put
+  if (M.seamless && onBorder(V0)) return null; // so do those on the edge of a seamless one, or it would no longer join up
   if (G.waveV && G.waveV.has(v)) return null; // corners on a wave follow the wave
   if (onBorder(V0)) { // slide along the border, between the neighbouring border vertices
     const vert = V0.x === 0 || V0.x === R, at = vert ? V0.y : V0.x;
@@ -435,6 +477,7 @@ function opRemoveSides(ids) {
   const groups = [...new Set(group.values())]; if (!groups.length) return null;
   const res = joinPieces(groups, -1, ['m', ...ids]); return res.err ? null : res;
 }
+const EDGE_STAYS = 'Joints that reach the edge stay, so that the mosaic still joins up';
 // make each group of pieces one piece; v: a vertex going with them, or -1
 function joinPieces(groups, v, cmd) {
   const E2 = new Map(), V2 = new Map();
@@ -445,6 +488,7 @@ function joinPieces(groups, v, cmd) {
     const keep = largest(F);
     for (const f of F) if (f !== keep) for (const id of G.FE[f]) { const r = getE(id); if (r.f0 === f) r.f0 = keep; if (r.f1 === f) r.f1 = keep; }
   }
+  if (M.seamless) for (const r of E2.values()) if (!r.dead && r.f0 === r.f1 && (onBorder(G.V[r.a]) || onBorder(G.V[r.b]))) return { err: EDGE_STAYS };
   if (G.waveE) for (const [id, r] of E2) if (r.f0 === r.f1 && G.waveE.has(id)) return { err: 'That would break a wave or line' };
   for (const [id, r] of E2) if (r.f0 === r.f1 && !r.dead) { // now inside the merged piece
     r.dead = true;

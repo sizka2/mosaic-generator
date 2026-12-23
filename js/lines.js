@@ -113,7 +113,8 @@ function applyBreaks() {
   const pct = M.breaks || 0; if (!pct) return;
   const rng = mulberry(hashStr(M.seed + '/breaks'));
   const pool = [];
-  G.V.forEach((v, i) => { if (!v.dead && !v.e.some(id => isBorderEdge(G.E[id])) && !(G.waveV && G.waveV.has(i) && !ridesLine(i))) pool.push(i); });
+  const atEdge = i => { const v = G.V[i]; return v.e.some(id => fixedVert(G.V[G.E[id].a]) || fixedVert(G.V[G.E[id].b])); }; // their joints reach the edge of a seamless mosaic
+  G.V.forEach((v, i) => { if (!v.dead && !v.e.some(id => isBorderEdge(G.E[id])) && !atEdge(i) && !(G.waveV && G.waveV.has(i) && !ridesLine(i))) pool.push(i); });
   for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
   const K = Math.round(pool.length * pct / 100);
   for (let i = 0, made = 0; i < pool.length && made < K; i++) {
