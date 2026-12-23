@@ -8,10 +8,24 @@
 const EXPORT_STYLES = ['ceramic', 'glass', 'nacre'];
 const BEVEL = 0.75, TILT = 0.22; // slope at the very edge of a piece, and the most a whole piece leans
 
+// distances to the joints, evened out a little: they change in steps, which would show as ragged bevels
+function evenNear() {
+  let a = M.near;
+  for (let pass = 0; pass < 2; pass++) {
+    const b = new Float32Array(R * R);
+    for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
+      let v = 0, n = 0;
+      for (let q = Math.max(0, y - 1); q <= Math.min(R - 1, y + 1); q++) for (let p = Math.max(0, x - 1); p <= Math.min(R - 1, x + 1); p++) { v += a[q * R + p]; n++; }
+      b[y * R + x] = v / n;
+    }
+    a = b;
+  }
+  return a;
+}
 function gameMaps() {
   const { T, lab, near, bev, alpha, AL, GL, out } = M, glass = st.style === 'glass', J = glass ? WIRE : GROUT, n = R * R;
   const maps = Object.fromEntries(['albedo', 'normal', 'mask', 'id'].map(k => [k, new Uint8ClampedArray(n * 4)]));
-  const { albedo, normal, mask, id } = maps, film = st.style === 'nacre' ? nacre() : null;
+  const { albedo, normal, mask, id } = maps, even = evenNear(), film = st.style === 'nacre' ? nacre() : null;
   const [w1] = jointWidths(st.style), rng = mulberry(hashStr(st.seed + '/tilt'));
   const byte = v => Math.round((v * 0.5 + 0.5) * 255);
   const lean = Array.from({ length: T }, () => { const a = rng() * 6.2832, k = TILT * Math.sqrt(rng()); return [k * Math.cos(a), k * Math.sin(a)]; });
@@ -22,7 +36,7 @@ function gameMaps() {
     for (let k = 0; k < 3; k++) albedo[o + k] = a * rgb[k] * (film ? 1 + q * (film.tint[i * 3 + k] - 1) : 1) + (1 - a) * J[k];
     albedo[o + 3] = normal[o + 3] = mask[o + 3] = alpha ? alpha[i] : 255;
     // near grows away from the joints, so a bevel faces the way it falls
-    const gx = (x < R - 1 ? near[i + 1] : d) - (x > 0 ? near[i - 1] : d), gy = (y < R - 1 ? near[i + R] : d) - (y > 0 ? near[i - R] : d);
+    const gx = even[x < R - 1 ? i + 1 : i] - even[x > 0 ? i - 1 : i], gy = even[y < R - 1 ? i + R : i] - even[y > 0 ? i - R : i];
     const len = Math.hypot(gx, gy) || 1, rim = a * BEVEL * (1 - smooth(w1, w1 + bev, d));
     const nx = -gx / len * rim + a * lean[t][0], ny = gy / len * rim + a * lean[t][1], l = Math.hypot(nx, ny, 1);
     normal[o] = byte(nx / l); normal[o + 1] = byte(ny / l); normal[o + 2] = byte(1 / l);
