@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Federo&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
-<link href="css/style.css?v=2" rel="stylesheet">
+<link href="css/style.css?v=3" rel="stylesheet">
 </head>
 <body>
 <header>
@@ -20,6 +20,8 @@
     <button id="redo" disabled>Redo</button>
     <button id="clear">Clear colours</button>
     <button id="clearLines" title="Remove every line, ellipse and rectangle you have drawn" disabled>Clear lines</button>
+    <button id="open" title="Open a mosaic saved here with Save PNG or Export for game; you can also drop the file on the page">Open</button>
+    <input type="file" id="openFile" accept=".zip,.png,.json" hidden>
     <button id="save" hidden>Save PNG</button>
     <button id="exportGame" title="Save colour, surface and light maps for lighting the mosaic in a game" hidden>Export for game</button>
   </div>
@@ -144,6 +146,13 @@
       <div class="rng"><label for="vv">Value variance</label><output id="vvO"></output><input type="range" id="vv" min="0" max="100" step="1" value="12"></div>
       <div class="rng" id="lustreRow"><label for="lustre">Lustre</label><output id="lustreO"></output><input type="range" id="lustre" min="0" max="100" step="1" value="50" title="How much the pieces you paint next gleam and shimmer; 50% is the style's usual look"></div>
       <div class="rng" id="lvRow"><label for="lv">Lustre variance</label><output id="lvO"></output><input type="range" id="lv" min="0" max="100" step="1" value="0"></div>
+      <div class="rng" id="vividRow"><label for="vivid">Vividness</label><output id="vividO"></output><input type="range" id="vivid" min="0" max="100" step="1" value="50" title="How strongly vivid light in the game works on the pieces you paint next; it does not show here unless Show vividness is on"></div>
+      <div class="rng" id="vlvRow"><label for="vlv">Vividness variance</label><output id="vlvO"></output><input type="range" id="vlv" min="0" max="100" step="1" value="0"></div>
+      <div id="paintsRow" role="group" aria-label="Brush changes"><span class="lab" style="margin-top:12px">Brush changes</span>
+        <div class="togs"><label class="tog" for="paintCol"><input type="checkbox" id="paintCol" role="switch" checked><span>Colour</span></label>
+        <label class="tog" for="paintLustre"><input type="checkbox" id="paintLustre" role="switch" checked><span>Lustre</span></label>
+        <label class="tog" for="paintVivid"><input type="checkbox" id="paintVivid" role="switch" checked><span>Vividness</span></label></div></div>
+      <label class="tog" for="showVivid" id="showVividRow" style="margin-top:10px"><input type="checkbox" id="showVivid" role="switch"><span>Show vividness (grey 0%, amber 100%)</span></label>
       <div class="prev" id="prev" aria-hidden="true"></div>
       </details>
     </section>
@@ -173,16 +182,21 @@
     </section>
   </aside>
 </main>
+<dialog id="replace" aria-labelledby="replaceQ">
+  <p id="replaceQ">Replace the mosaic on the canvas? Its colours are lost unless you have saved it.</p>
+  <form method="dialog" class="row"><button value="no">Keep it</button><button value="yes" class="primary">Replace</button></form>
+</dialog>
 
-<script src="js/core.js?v=2"></script>
-<script src="js/generate.js?v=2"></script>
-<script src="js/graph.js?v=2"></script>
-<script src="js/lines.js?v=2"></script>
-<script src="js/add.js?v=2"></script>
-<script src="js/surface.js?v=2"></script>
-<script src="js/export.js?v=2"></script>
-<script src="js/history.js?v=2"></script>
-<script src="js/geometry-view.js?v=2"></script>
-<script src="js/app.js?v=2"></script>
+<script src="js/core.js?v=3"></script>
+<script src="js/generate.js?v=3"></script>
+<script src="js/graph.js?v=3"></script>
+<script src="js/lines.js?v=3"></script>
+<script src="js/add.js?v=3"></script>
+<script src="js/surface.js?v=3"></script>
+<script src="js/export.js?v=3"></script>
+<script src="js/open.js?v=3"></script>
+<script src="js/history.js?v=3"></script>
+<script src="js/geometry-view.js?v=3"></script>
+<script src="js/app.js?v=3"></script>
 </body>
 </html>

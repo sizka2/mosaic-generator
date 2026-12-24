@@ -46,7 +46,7 @@ function canvasNoise(n, seam) {
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 let M = null;       
-let cols = null;     // Int32Array per tile: packed rgb, with the piece's lustre above it (see lustreOf), or -1, or below for grout
+let cols = null;     // Float64Array per tile: packed rgb, with the piece's lustre and vividness above it (see lustreOf and vividOf), or -1, or below for grout
 // A piece taken out and replaced with grout is kept as a number below -1 that still holds its colour. swapGrout turns either
 // into the other.
 const isGrout = c => c < -1, swapGrout = c => -3 - c;
@@ -85,18 +85,33 @@ function variedColour(base) {
 // A painted piece's lustre, 0 to 100, sits in bits 24-30 of its colour as lustre + 1, so it is undone, saved and merged
 // along with it. 0 there (colours saved before lustre, or painted in tapestry, which has none) means the usual 50.
 const lustreOf = c => c < 0 || !(c >> 24) ? 50 : Math.min(100, (c >> 24) - 1);
-const variedLustre = () => Math.round(Math.min(100, Math.max(0, st.lustre + (Math.random() * 2 - 1) * st.lv)));
-const paintColour = () => variedColour() | (st.style === 'tapestry' ? 0 : variedLustre() + 1 << 24);
+const varied = (v, by) => Math.round(Math.min(100, Math.max(0, v + (Math.random() * 2 - 1) * by)));
+// How strongly a game's vivid light works on a piece, 0 to 100, sits above the lowest 32 bits in the same way, out of reach
+// of the bitwise operators that read the colour. 0 there means the style's usual, also when that style is changed later.
+const VIVID = { ceramic: 50, glass: 80, nacre: 65, tapestry: 50 }, ABOVE = 2 ** 32;
+const usualVivid = () => VIVID[st.style];
+const vividOf = c => c < ABOVE ? usualVivid() : Math.min(100, Math.floor(c / ABOVE) - 1);
+// What the brush makes of a piece that is c now: only what is switched on changes
+const paints = k => st.style === 'tapestry' ? k === 'paintCol' : st[k];
+function paintColour(c = -1) {
+  if (st.style === 'tapestry') return variedColour();
+  const rgb = st.paintCol ? variedColour() : c & 0xffffff;
+  const shine = st.paintLustre ? varied(st.lustre, st.lv) + 1 : c < 0 ? 0 : c >> 24;
+  const vivid = !st.paintVivid ? (c < 0 ? 0 : Math.floor(c / ABOVE)) : st.vivid === usualVivid() && !st.vlv ? 0 : varied(st.vivid, st.vlv) + 1;
+  return (rgb | shine << 24) + vivid * ABOVE;
+}
 const toHex = c => '#' + (c >>> 0 & 0xffffff).toString(16).padStart(6, '0');
 
 /* ---------- state ---------- */
 const st = {
   seed: 'trencadis', n: 700, shape: 'organic', canvas: 'square', fillGaps: true,
   circles: 0, crescents: 0, squares: 0, triangles: 0, waves: 0, breaks: 0, sizes: null, squareUpright: false, overlap: false, overlapAmt: 50,
-  tool: 'brush', size: 0, col: '#1f5fc4', lustre: 50, lv: 0, hv: 8, sv: 10, vv: 12,
+  tool: 'brush', size: 0, col: '#1f5fc4', lustre: 50, lv: 0, vivid: 50, vlv: 0, paintCol: true, paintLustre: true, paintVivid: true, hv: 8, sv: 10, vv: 12,
   style: 'ceramic', blank: DEF_BLANK, grout: DEF_GROUT, wire: DEF_WIRE, bloom: 45, irid: 50, gleam: 40, outline: 100, geoOutline: 100, outlineVar: 0,
-  hideVerts: false, hideLineVerts: false, hideOutlines: false, snap: true
+  hideVerts: false, hideLineVerts: false, hideOutlines: false, snap: true,
+  name: '' // of the file it was opened from
 };
+const DEFAULTS = JSON.stringify(st);
 const SIZE_KINDS = ['circle', 'crescent', 'square', 'triangle'];
 const defSizes = () => Object.fromEntries(SIZE_KINDS.map(k => [k, SIZE_DEF.slice()]));
 const SHAPES = ['circles', 'crescents', 'squares', 'triangles', 'waves', 'breaks'];

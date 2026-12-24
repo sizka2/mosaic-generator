@@ -383,9 +383,22 @@ function paintNacre(t, r, g, b, lustre) {
     gd[o] = (d[o] * 0.7 + 76) * gl; gd[o + 1] = (d[o + 1] * 0.7 + 76) * gl; gd[o + 2] = (d[o + 2] * 0.7 + 76) * gl; gd[o + 3] = 255; // the gleam is part silver
   }
 }
+// The vividness of each piece from grey to amber, instead of the mosaic; only to look at, never saved
+let showVivid = false;
+function vividMap() {
+  const c = document.createElement('canvas'); c.width = c.height = R;
+  const x = c.getContext('2d'), im = x.createImageData(R, R), px = new Uint32Array(im.data.buffer), { lab, AL, alpha } = M;
+  const of = Array.from({ length: M.T }, (_, t) => { const v = colAt(t), k = vividOf(v) / 100; return v < 0 ? null : [92 + 163 * k, 98 + 86 * k, 110 - 78 * k]; });
+  for (let i = 0; i < R * R; i++) {
+    const t = lab[i], q = t === M.out ? null : of[t], a = AL ? AL[i] : 1, d = q ? [0, 1, 2].map(j => 26 + (q[j] - 26) * a) : [44, 46, 54];
+    px[i] = ((alpha ? alpha[i] : 255) << 24 | d[2] << 16 | d[1] << 8 | d[0]) >>> 0;
+  }
+  x.putImageData(im, 0, 0); return c;
+}
 const bloomPct = () => st.style === 'glass' ? st.bloom : st.style === 'nacre' ? st.gleam : 0;
-function compose() {
+function compose(plain) {
   ctx.globalCompositeOperation = 'copy'; ctx.globalAlpha = 1;
+  if (showVivid && !plain && st.style !== 'tapestry') { ctx.drawImage(vividMap(), 0, 0); ctx.globalCompositeOperation = 'source-over'; return; }
   ctx.drawImage(base, 0, 0);
   if (bloomPct() > 0) {
     // bloom: shrink the light coming off the pieces, then spread it back over the canvas

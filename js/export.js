@@ -3,7 +3,8 @@
 // separate images of the same size, plus a list of the pieces, together in one zip:
 //   _albedo  colours without light            _normal  which way the surface faces (y points up)
 //   _mask    R light let through, G lustre, B leading or grout
-//   _id      piece number: R + 256 G          .json    the pieces
+//   _id      piece number: R + 256 G,        .json    the pieces, and under `mosaic` everything needed to open and
+//            B vividness + 1 (0: not given)           edit it here again
 // Outside a round canvas everything is transparent, except _id, which must stay exact.
 const EXPORT_STYLES = ['ceramic', 'glass', 'nacre'];
 const BEVEL = 0.75, TILT = 0.22; // slope at the very edge of a piece, and the most a whole piece leans
@@ -30,6 +31,7 @@ function gameMaps() {
   const [w1] = jointWidths(st.style), rng = mulberry(hashStr(st.seed + '/tilt'));
   const byte = v => Math.round((v * 0.5 + 0.5) * 255);
   const lean = Array.from({ length: T }, () => { const a = rng() * 6.2832, k = TILT * Math.sqrt(rng()); return [k * Math.cos(a), k * Math.sin(a)]; });
+  const bright = Uint8Array.from(cols, (c, t) => c < 0 || t === out ? 0 : vividOf(c) + 1);
   for (let i = 0; i < n; i++) {
     const t = lab[i], o = i * 4, c = cols[t], a = t === out || isGrout(c) ? 0 : AL[i], d = near[i];
     const rgb = c < 0 ? BLANK : [c >> 16 & 255, c >> 8 & 255, c & 255], lustre = lustreOf(c) / 100;
@@ -42,7 +44,7 @@ function gameMaps() {
     const nx = -gx / len * rim + a * lean[t][0], ny = gy / len * rim + a * lean[t][1], l = Math.hypot(nx, ny, 1);
     normal[o] = byte(nx / l); normal[o + 1] = byte(ny / l); normal[o + 2] = byte(1 / l);
     mask[o] = glass && c >= 0 && t !== out ? GL[i] * 255 : 0; mask[o + 1] = a * lustre * 255; mask[o + 2] = (1 - a) * 255;
-    id[o] = t & 255; id[o + 1] = t >> 8; id[o + 2] = 0; id[o + 3] = 255;
+    id[o] = t & 255; id[o + 1] = t >> 8; id[o + 2] = bright[t]; id[o + 3] = 255;
   }
   return maps;
 }
@@ -58,7 +60,7 @@ function pieceList() {
       box[0] = Math.min(box[0], M.bx0[u] + dx); box[1] = Math.min(box[1], M.by0[u] + dy); box[2] = Math.max(box[2], M.bx1[u] + dx); box[3] = Math.max(box[3], M.by1[u] + dy);
     }
     pieces.push({
-      id: t, colour: cols[t] < 0 ? null : toHex(cols[t]), lustre: lustreOf(cols[t]), area: n,
+      id: t, colour: cols[t] < 0 ? null : toHex(cols[t]), lustre: lustreOf(cols[t]), vivid: vividOf(cols[t]), area: n,
       box, centre: [+(x / n).toFixed(1), +(y / n).toFixed(1)]
     });
   }
@@ -94,6 +96,6 @@ function zip(files) {
 async function gameZip(name) {
   const files = [];
   for (const [k, data] of Object.entries(gameMaps())) files.push([`${name}_${k}.png`, await pngOf(data)]);
-  files.push([`${name}.json`, new TextEncoder().encode(JSON.stringify(pieceList()))]);
+  files.push([`${name}.json`, new TextEncoder().encode(JSON.stringify({ ...pieceList(), mosaic: snapshot() }))]);
   return zip(files);
 }

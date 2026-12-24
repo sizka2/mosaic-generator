@@ -70,9 +70,10 @@ function relayout() {
 }
 function syncHist() { $('undo').disabled = !undoS.length && !trail; $('redo').disabled = !redoS.length; $('clearLines').disabled = !M || !M.waveCtl.some(w => drawn(w) && w.alive); }
 
-function regenerate(keep, ed, wc) {
+// done, if given, is told whether the colours in keep belong to this pattern
+function regenerate(keep, ed, wc, done) {
   $('busy').classList.add('on');
-  setTimeout(() => {
+  const lay = () => {
     trail = null;
     M = generate(st.seed, st.n, st.shape, {
       circle: st.circles, crescent: st.crescents, square: st.squares, triangle: st.triangles, wave: st.waves,
@@ -95,12 +96,19 @@ function regenerate(keep, ed, wc) {
     if (isGeo()) ensureGraph();
     geoLayer.stale = true;
     if (keep && keep.length > M.T && (keep.length - M.T0) % 64 === 0) growPieces(keep.length); // pieces added by hand and then taken back
-    cols = new Int32Array(M.T).fill(-1);
-    if (keep && keep.length === M.T) cols.set(keep);
+    cols = new Float64Array(M.T).fill(-1);
+    const fits = !keep || keep.length === M.T;
+    if (keep && fits) cols.set(keep);
     if (!img) { img = ctx.createImageData(R, R); glowImg = ctx.createImageData(R, R); }
     undoS = []; redoS = []; syncHist();
     repaint();
     $('busy').classList.remove('on');
-    updateInfo(); persist(); drawOverlay();
+    updateInfo(); drawOverlay();
+    if (!done || fits) persist();
+    if (done) done(fits);
+  };
+  setTimeout(() => {
+    if (!done) { lay(); return; }
+    try { lay(); } catch (e) { $('busy').classList.remove('on'); done(false); }
   }, 30);
 }

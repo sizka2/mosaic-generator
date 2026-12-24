@@ -32,7 +32,8 @@ let stroke = null;
 function touchTile(t) {
   if (t === M.out || stroke.map.has(t)) return;
   if (isGrout(colAt(t)) !== (st.tool === 'add') || (st.tool === 'erase' && colAt(t) < 0)) return;
-  const after = st.tool === 'erase' ? -1 : swaps() ? swapGrout(colAt(t)) : paintColour(), all = matesOf(t);
+  if (st.tool === 'brush' && colAt(t) < 0 && !paints('paintCol')) { flashTip('Uncoloured pieces stay as they are while Colour is switched off'); return; }
+  const after = st.tool === 'erase' ? -1 : swaps() ? swapGrout(colAt(t)) : paintColour(colAt(t)), all = matesOf(t);
   for (const u of all) { stroke.map.set(u, [cols[u], after]); cols[u] = after; }
   all.forEach(paintTile);
 }
@@ -65,6 +66,7 @@ function bucket(x, y) {
   const t0 = tileAt(x, y);
   if (t0 === M.out) return;
   if (isGrout(colAt(t0))) { flashTip(NO_PAINT); return; }
+  if (!paints('paintCol')) { flashTip('Bucket fills uncoloured pieces — switch Colour on under Brush changes'); return; }
   if (colAt(t0) >= 0) { flashTip('Bucket fills uncoloured pieces — erase this one first to refill it'); return; }
   const near = neighbours(), seen = new Uint8Array(M.T), q = [t0], ids = [], before = [], after = [];
   seen[t0] = 1;
@@ -153,10 +155,12 @@ function setTool(t) {
 function renderPreview() {
   $('prev').innerHTML = Array.from({ length: 24 }, () => `<i style="background:${toHex(variedColour())}"></i>`).join('');
 }
+const PAINTS = ['paintCol', 'paintLustre', 'paintVivid'];
 function syncControls() {
   $('snap').checked = st.snap; $('hideVerts').checked = st.hideVerts; $('hideLineVerts').checked = st.hideLineVerts; $('hideOutlines').checked = st.hideOutlines; $('wrap').classList.toggle('flat', st.hideOutlines);
   $('seed').value = st.seed; $('pieces').value = st.n; for (const k of SHAPES) $(k).value = st[k]; pickShape(st.shape); pickCanvas(st.canvas); $('size').value = st.size; $('col').value = st.col;
-  $('lustre').value = st.lustre; $('lv').value = st.lv; $('hv').value = st.hv; $('sv').value = st.sv; $('vv').value = st.vv;
+  $('lustre').value = st.lustre; $('lv').value = st.lv; $('vivid').value = st.vivid; $('vlv').value = st.vlv; for (const k of PAINTS) $(k).checked = st[k];
+  $('hv').value = st.hv; $('sv').value = st.sv; $('vv').value = st.vv;
   setStyle(st.style, false);
   syncOutputs(); setTool(st.tool);
 }
@@ -165,6 +169,7 @@ function syncOutputs() {
   for (const k of SHAPES) $(k + 'O').textContent = +$(k).value ? (k === 'breaks' ? $(k).value + '%' : $(k).value) : 'None';
   $('sizeO').textContent = st.size < 1 ? 'Single piece' : st.size + ' px';
   $('lustreO').textContent = st.lustre + '%'; $('lvO').textContent = '±' + st.lv + '%';
+  $('vividO').textContent = st.vivid + '%'; $('vlvO').textContent = '±' + st.vlv + '%';
   $('hvO').textContent = '±' + st.hv + '°';
   $('svO').textContent = '±' + st.sv + '%';
   $('vvO').textContent = '±' + st.vv + '%';
@@ -188,7 +193,9 @@ function pickCanvas(c) {
   document.querySelectorAll('[data-canvas]').forEach(b => b.setAttribute('aria-pressed', b.dataset.canvas === pendingCanvas));
 }
 document.querySelectorAll('[data-canvas]').forEach(b => b.addEventListener('click', () => pickCanvas(b.dataset.canvas)));
-for (const id of ['lustre', 'lv', 'hv', 'sv', 'vv', 'size']) $(id).addEventListener('input', () => { st[id] = +$(id).value; syncOutputs(); persist(); });
+for (const k of PAINTS) $(k).addEventListener('change', () => { st[k] = $(k).checked; persist(); });
+$('showVivid').addEventListener('change', () => { showVivid = $('showVivid').checked; if (M) compose(); });
+for (const id of ['lustre', 'lv', 'vivid', 'vlv', 'hv', 'sv', 'vv', 'size']) $(id).addEventListener('input', () => { st[id] = +$(id).value; syncOutputs(); persist(); });
 $('pieces').addEventListener('input', syncOutputs);
 for (const k of SHAPES) $(k).addEventListener('input', syncOutputs);
 // tapestry seams take each piece's own colour, so there the grout colour only matters for pieces replaced with grout
@@ -233,10 +240,12 @@ function applyOutlines() {
 }
 for (const k of OUTLINES) $(k).addEventListener('input', () => { st[k] = +$(k).value; applyOutlines(); persist(); });
 function setStyle(s, redraw) {
+  const usual = st.vivid === usualVivid(); // the slider follows the style until it is moved
   st.style = ['glass', 'tapestry', 'nacre'].includes(s) ? s : 'ceramic';
+  if (usual) { st.vivid = usualVivid(); $('vivid').value = st.vivid; $('vividO').textContent = st.vivid + '%'; }
   document.querySelectorAll('[data-style]').forEach(b => b.setAttribute('aria-pressed', b.dataset.style === st.style));
   $('bloomRow').hidden = st.style !== 'glass';
-  $('lustreRow').hidden = $('lvRow').hidden = st.style === 'tapestry';
+  for (const k of ['lustreRow', 'lvRow', 'vividRow', 'vlvRow', 'paintsRow', 'showVividRow']) $(k).hidden = st.style === 'tapestry';
   $('iridRow').hidden = $('gleamRow').hidden = st.style !== 'nacre';
   for (const k of ['irid', 'gleam']) { $(k).value = st[k]; $(k + 'O').textContent = st[k] + '%'; }
   syncOutlines();
@@ -270,6 +279,7 @@ $('gen').addEventListener('click', () => {
   for (const k of SHAPES) st[k] = +$(k).value;
   st.sizes = readSizeInputs(); st.squareUpright = $('sqUpright').checked;
   st.overlap = $('ovOn').checked; st.overlapAmt = +$('ovAmt').value;
+  st.name = '';
   st.shape = pendingShape;
   st.canvas = pendingCanvas;
   st.fillGaps = true;
@@ -322,19 +332,26 @@ let downloads = null;
 const standalone = !window.claude?.use;
 if (standalone) $('save').hidden = false;
 else window.claude.use('downloads')?.then(d => { if (d) { downloads = d; $('save').hidden = false; } }).catch(() => {});
+const fileName = () => st.name || defaultName();
+const defaultName = () => `mosaic-${st.seed.replace(/[^\w-]+/g, '_')}`;
+// The picture as shown, with everything needed to open and edit it here again (open.js)
+function savedPicture() {
+  if (showVivid) compose(true);
+  const bin = atob(cv.toDataURL('image/png').split(',')[1]), u8 = new Uint8Array(bin.length);
+  if (showVivid) compose();
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return withNote(u8, JSON.stringify(snapshot()));
+}
 $('save').addEventListener('click', async () => {
-  const filename = `mosaic-${st.seed.replace(/[^\w-]+/g, '_')}.png`;
+  const filename = fileName() + '.png';
   if (standalone) {
-    cv.toBlob(b => {
-      if (!b) { flashTip('The image could not be saved'); return; }
-      const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = filename; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    }, 'image/png');
+    let u8; try { u8 = savedPicture(); } catch (e) { flashTip('The image could not be saved'); return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([u8], { type: 'image/png' })); a.download = filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     return;
   }
   if (!downloads) return;
-  const bin = atob(cv.toDataURL('image/png').split(',')[1]), u8 = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  const u8 = savedPicture();
   try { await downloads.save({ filename, data: u8 }); }
   catch (err) {
     if (err?.code === 'declined') return;
@@ -350,7 +367,7 @@ $('exportGame').addEventListener('click', async () => {
   if (!EXPORT_STYLES.includes(st.style)) { flashTip('Tapestry cannot be exported for a game yet'); return; }
   $('exportGame').disabled = true;
   try {
-    const name = `mosaic-${st.seed.replace(/[^\w-]+/g, '_')}`, a = document.createElement('a');
+    const name = fileName(), a = document.createElement('a');
     a.href = URL.createObjectURL(await gameZip(name)); a.download = name + '.zip'; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   } catch (e) { flashTip('The game files could not be saved'); }
@@ -358,10 +375,13 @@ $('exportGame').addEventListener('click', async () => {
 });
 
 /* ---------- boot ---------- */
-function start(data) {
+// done: see regenerate; given when a file is opened
+function start(data, done) {
+  if (done) Object.assign(st, JSON.parse(DEFAULTS));
   let d = data && data.seed ? data : null;
   if (!d) { try { d = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { d = null; } }
   if (d) for (const k of Object.keys(st)) if (d[k] !== undefined && typeof d[k] === typeof st[k]) st[k] = d[k];
+  if (!d || d.vivid === undefined) st.vivid = VIVID[st.style] ?? VIVID.ceramic; // saved before vividness
   // a mosaic saved before gaps were filled keeps its pattern, and so its colours, until the next Generate
   if (d && d.fillGaps === undefined) st.fillGaps = false;
   st.n = Math.min(3000, Math.max(80, st.n));
@@ -376,10 +396,10 @@ function start(data) {
   }
   st.sizes = sz;
   for (const k of OUTLINES) st[k] = Math.min(+$(k).max, Math.max(0, Math.round(st[k] / 10) * 10 || 0));
-  for (const k of ['lustre', 'lv']) st[k] = Math.min(100, Math.max(0, Math.round(st[k]) || 0));
+  for (const k of ['lustre', 'lv', 'vivid', 'vlv']) st[k] = Math.min(100, Math.max(0, Math.round(st[k]) || 0));
   st.overlapAmt = Math.min(100, Math.max(5, Math.round(+st.overlapAmt / 5) * 5 || 50));
   syncControls(); setSizeInputs(st.sizes); $('sqUpright').checked = st.squareUpright; setOverlapInputs(st.overlap, st.overlapAmt);
-  regenerate(d && Array.isArray(d.cols) ? d.cols : null, d && d.edits, d && d.waveCtl);
+  regenerate(d && Array.isArray(d.cols) ? d.cols : null, d && d.edits, d && d.waveCtl, done);
 }
 window.claude?.hot?.snapshot?.(() => snapshot());
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
