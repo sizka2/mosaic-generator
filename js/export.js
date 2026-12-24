@@ -31,7 +31,7 @@ function gameMaps() {
   const byte = v => Math.round((v * 0.5 + 0.5) * 255);
   const lean = Array.from({ length: T }, () => { const a = rng() * 6.2832, k = TILT * Math.sqrt(rng()); return [k * Math.cos(a), k * Math.sin(a)]; });
   for (let i = 0; i < n; i++) {
-    const t = lab[i], o = i * 4, c = cols[t], a = t === out ? 0 : AL[i], d = near[i];
+    const t = lab[i], o = i * 4, c = cols[t], a = t === out || isGrout(c) ? 0 : AL[i], d = near[i];
     const rgb = c < 0 ? BLANK : [c >> 16 & 255, c >> 8 & 255, c & 255], lustre = lustreOf(c) / 100;
     const q = film ? st.irid / 50 * lustre * 2 : 0;
     for (let k = 0; k < 3; k++) albedo[o + k] = a * rgb[k] * (film ? 1 + q * (film.tint[i * 3 + k] - 1) : 1) + (1 - a) * J[k];
@@ -49,7 +49,7 @@ function gameMaps() {
 function pieceList() {
   const pieces = [];
   for (let t = 0; t < M.T; t++) {
-    if (t === M.out || !M.pix[t].length || (M.lead && M.lead[t] !== t)) continue;
+    if (t === M.out || isGrout(cols[t]) || !M.pix[t].length || (M.lead && M.lead[t] !== t)) continue;
     // a piece that crosses the edge is measured in one stretch, so its box may reach beyond the canvas
     const all = matesOf(t), sh = u => M.shift && M.shift[u] || [0, 0], n = all.reduce((q, u) => q + M.pix[u].length, 0), box = [Infinity, Infinity, -Infinity, -Infinity];
     let x = 0, y = 0;

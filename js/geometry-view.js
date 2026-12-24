@@ -46,6 +46,7 @@ function fingerDown(e) {
   fingers.set(e.pointerId, [e.clientX, e.clientY]);
   if (fingers.size < 2) return false;
   if (drag) dropDrag();
+  dropStroke();
   startPan(); return true;
 }
 function fingerMove(e) {
@@ -107,15 +108,24 @@ function drawGeoLayer(k, px) {
     g.globalCompositeOperation = 'destination-out'; g.fill(); g.globalCompositeOperation = 'source-over';
     g.lineWidth = 1.6 * px; g.stroke();
   });
+  if (cols && cols.some(isGrout)) { g.globalCompositeOperation = 'destination-over'; g.drawImage(groutHatch(ink), 0, 0, R, R); }
   if (st.hideOutlines) { // the pieces in plain colour, without joints, as faint as the mosaic they stand in for
     g.globalCompositeOperation = 'destination-over'; g.globalAlpha = 0.4;
     g.drawImage(flatPieces(), 0, 0, R, R);
   }
 }
+// stripes over the grout, to show where pieces can be brought back
+function groutHatch(ink) {
+  const c = document.createElement('canvas'); c.width = c.height = R;
+  const x = c.getContext('2d'), im = x.createImageData(R, R), px = new Uint32Array(im.data.buffer), bare = Array.from(cols, (_, t) => t !== M.out && isGrout(colAt(t)));
+  for (let i = 0; i < R * R; i++) if (bare[M.lab[i]]) px[i] = ((i & R - 1) + (i >> 10)) % 14 < 3 ? 0x90000000 : 0x38000000;
+  x.globalCompositeOperation = 'copy'; x.putImageData(im, 0, 0);
+  x.globalCompositeOperation = 'source-in'; x.fillStyle = ink; x.fillRect(0, 0, R, R); return c;
+}
 function flatPieces() {
   const c = document.createElement('canvas'); c.width = c.height = R;
   const x = c.getContext('2d'), im = x.createImageData(R, R), px = new Uint32Array(im.data.buffer), pack = (r, g, b) => (255 << 24 | b << 16 | g << 8 | r) >>> 0;
-  const of = Array.from(cols, (_, t) => colAt(t)).map((v, t) => t === M.out ? 0 : v < 0 ? pack(...BLANK) : pack(v >> 16 & 255, v >> 8 & 255, v & 255));
+  const of = Array.from(cols, (_, t) => colAt(t)).map((v, t) => t === M.out ? 0 : v < 0 ? pack(...(isGrout(v) ? GROUT : BLANK)) : pack(v >> 16 & 255, v >> 8 & 255, v & 255));
   for (let i = 0; i < R * R; i++) px[i] = of[M.lab[i]];
   x.putImageData(im, 0, 0); return c;
 }
@@ -162,15 +172,16 @@ function drawOverlay() {
   }
   const r = 3.2 * px;
   octx.beginPath();
-  if (!st.hideVerts) G.V.forEach((v, i) => {
+  const adding = st.tool === 'side'; // it can start from any dot, so all of them show
+  if (!st.hideVerts || adding) G.V.forEach((v, i) => {
     if (v.dead || isCorner(v) || fixedVert(v) || (sel && sel.type === 'v' && sel.id === i) || underShape(v.x, v.y) || (G.waveV && G.waveV.has(i))) return;
     if (drag && drag.type === 'v' && drag.id === i) return;
     octx.moveTo(v.x + r, v.y); octx.arc(v.x, v.y, r, 0, 6.2832);
   });
   octx.fillStyle = 'rgba(255,255,255,.92)'; octx.fill(); octx.strokeStyle = 'rgba(10,14,24,.7)'; octx.lineWidth = px; octx.stroke();
-  if (!st.hideLineVerts && G.waveV && G.waveV.size) for (const line of [false, true]) { // corners riding a wave or a line
+  if ((!st.hideLineVerts || adding) && G.waveV && G.waveV.size) for (const line of [false, true]) { // corners riding a wave or a line
     octx.beginPath();
-    for (const i of G.waveV.keys()) { const v = G.V[i]; if (v.dead || bareVert(i) || ridesLine(i) !== line || underShape(v.x, v.y)) continue; octx.moveTo(v.x + r, v.y); octx.arc(v.x, v.y, r, 0, 6.2832); }
+    for (const i of G.waveV.keys()) { const v = G.V[i]; if (v.dead || (bareVert(i) && !adding) || ridesLine(i) !== line || underShape(v.x, v.y)) continue; octx.moveTo(v.x + r, v.y); octx.arc(v.x, v.y, r, 0, 6.2832); }
     octx.fillStyle = line ? LC : WC; octx.fill(); octx.strokeStyle = 'rgba(10,14,24,.7)'; octx.lineWidth = px; octx.stroke();
   }
   const square = (x, y, h, col) => { octx.beginPath(); octx.rect(x - h, y - h, 2 * h, 2 * h); octx.fillStyle = col; octx.fill(); octx.strokeStyle = 'rgba(10,14,24,.85)'; octx.lineWidth = 1.3 * px; octx.stroke(); };
@@ -192,6 +203,7 @@ function drawOverlay() {
     octx.beginPath(); octx.arc(x, y, 7 * px, 0, 6.2832); stroke(on ? '#ffd23f' : '#fff', on ? 2.6 : 2);
     octx.beginPath(); octx.arc(x, y, 1.8 * px, 0, 6.2832); octx.fillStyle = on ? '#ffd23f' : '#fff'; octx.fill();
   });
+  if (adding) drawTrail(px, stroke);
   let sv = null;
   if (drag && drag.type === 'v') sv = drag.plan ? [drag.plan.x, drag.plan.y, drag.plan.ok] : [G.V[drag.id].x, G.V[drag.id].y, true];
   else if (sel && sel.type === 'v' && !G.V[sel.id].dead) sv = [G.V[sel.id].x, G.V[sel.id].y, true];
@@ -424,13 +436,13 @@ function hitTest(x, y) {
   });
   return best || sideAt(x, y, 6 * R / rect.width);
 }
-// the side of a piece within reach, unless it is part of a wave, a line or the canvas edge
-function sideAt(x, y, reach) {
-  if (st.hideOutlines || underShape(x, y)) return null;
+// the side of a piece within reach, unless it is part of a wave, a line or the canvas edge (any: those too)
+function sideAt(x, y, reach, any) {
+  if ((st.hideOutlines && !any) || underShape(x, y)) return null;
   let best = null, bd = reach; const near = new Set(), c = v => Math.max(0, Math.min(GW - 1, Math.floor(v / GC)));
   for (let q = c(y - reach); q <= c(y + reach); q++) for (let p = c(x - reach); p <= c(x + reach); p++) for (const id of G.cells[q * GW + p]) near.add(id);
   for (const id of near) {
-    const e = G.E[id], p = e.p; if (e.dead || isBorderEdge(e) || G.waveE.has(id)) continue;
+    const e = G.E[id], p = e.p; if (e.dead || (!any && (isBorderEdge(e) || G.waveE.has(id)))) continue;
     for (let i = 0; i + 3 < p.length; i += 2) {
       const dx = p[i + 2] - p[i], dy = p[i + 3] - p[i + 1], t = Math.max(0, Math.min(1, ((x - p[i]) * dx + (y - p[i + 1]) * dy) / (dx * dx + dy * dy || 1)));
       const d = Math.hypot(p[i] + dx * t - x, p[i + 1] + dy * t - y); if (d < bd) { bd = d; best = { type: 'e', id }; }
@@ -440,7 +452,7 @@ function sideAt(x, y, reach) {
 }
 function syncSel() { $('delSel').disabled = !sel; $('delAll').disabled = !(sel && sel.type === 'w'); drawOverlay(); }
 function refreshGeometry() {
-  geoLayer.stale = true; regionCache = null; hover = null;
+  geoLayer.stale = true; regionCache = null; hover = null; trail = null; syncHist();
   updateSurface();
   updateInfo(); drawOverlay();
 }
@@ -488,6 +500,7 @@ function editDown(x, y, e) {
   if (busyGeo) return;
   ensureGraph(); hover = null;
   if (st.tool === 'merge') { mergeRegion(x, y); return; }
+  if (st.tool === 'side') { ov.setPointerCapture(e.pointerId); trailClick(x, y); drag = { type: 'side', a: [x, y], cur: null }; drawOverlay(); return; }
   const from = st.tool === 'line' || st.tool === 'free' ? snapTarget(x, y) : null;
   if (st.tool === 'line') {
     ov.setPointerCapture(e.pointerId);
@@ -549,6 +562,12 @@ function editMove(x, y, shift) {
     return;
   }
   if (!drag && st.tool === 'move') { ov.style.cursor = G && M && movable(x, y) ? 'move' : 'default'; return; }
+  if (st.tool === 'side' && !busyGeo && G) { // what a click would catch, and where the side would go
+    if (drag) drag.cur = [x, y];
+    hover = { side: catchAt(x, y), at: [x, y] }; ov.style.cursor = hover.side ? 'pointer' : 'crosshair';
+    if (!trailRaf) trailRaf = requestAnimationFrame(() => { trailRaf = 0; drawOverlay(); });
+    return;
+  }
   if (!drag && st.tool !== 'edit') return;
   if (!drag) { const h = G && M && ((shift && outlineAt(x, y)) || hitTest(x, y)); ov.style.cursor = !h ? 'default' : h.type === 'e' ? 'pointer' : 'grab'; return; }
   drag.want = [x, y];
@@ -578,6 +597,7 @@ function editUp() {
   if (!drag) return;
   cancelAnimationFrame(dragRaf); dragStep(); // catch up with the last pointer position
   const d = drag; drag = null;
+  if (d.type === 'side') { if (d.cur && trail && Math.hypot(d.cur[0] - d.a[0], d.cur[1] - d.a[1]) > 14 * R / cv.getBoundingClientRect().width) trailClick(...d.cur); drawOverlay(); return; } // dragged from one point to the next
   if (d.type === 'freeline') {
     if (d.snap) d.raw.push(d.snap.at);
     const w = fitStroke(d.raw, !!d.snap);
@@ -621,6 +641,65 @@ function editUp() {
   else if ((d.type === 'v' && d.plan && !d.plan.ok) || (d.type === 's' && d.cur && !d.ok)) flashTip(d.type === 'v' ? 'Lines can’t cross — the point stayed where it last fit' : 'Shapes have to stay on the canvas');
   drawOverlay();
 }
+// --- the Add side tool: a path of points clicked one after another ---
+// trail: { nodes, at }: the points as opAddPath takes them, and where they are
+let trail = null, trailRaf = 0;
+// what is under the pointer: the path's own start, a dot, or a side
+function catchAt(x, y) {
+  const k = R / cv.getBoundingClientRect().width;
+  if (trail && trail.nodes.length > 2 && Math.hypot(trail.at[0][0] - x, trail.at[0][1] - y) < 11 * k) return { close: true, at: trail.at[0] };
+  if (underShape(x, y)) return null;
+  let best = null, bd = 9 * k;
+  G.V.forEach((v, i) => { if (v.dead || !v.e.length || underShape(v.x, v.y)) return; const d = Math.hypot(v.x - x, v.y - y); if (d < bd) { bd = d; best = { node: ['v', i], at: [v.x, v.y] }; } });
+  if (best) return best;
+  const s = sideAt(x, y, 6 * k, true); if (!s) return null;
+  const q = nearestOn(G.E[s.id].p, x, y); return { node: ['e', s.id, q.x, q.y], at: [q.x, q.y], id: s.id };
+}
+const nextTip = () => { clearTimeout(tipT); $('tip').textContent = !trail ? TIPS.side : typeof trail.nodes[0][0] === 'string' ? 'Click a dot or side to finish, or inside a piece to bend · Esc cancels' : 'Click more points, then the first one again to close the outline · Esc cancels'; };
+function setTrail(t) { trail = t; syncHist(); nextTip(); }
+function shortenTrail() {
+  if (trail.nodes.length < 2) setTrail(null); else { trail.nodes.pop(); trail.at.pop(); nextTip(); }
+  drawOverlay();
+}
+function trailClick(x, y) {
+  const c = catchAt(x, y);
+  if (!c && (x < 1 || y < 1 || x > R - 1 || y > R - 1 || (M.round && beyond(x, y, true) > -1))) { flashTip('Sides have to stay on the canvas'); return; }
+  if (!c && underShape(x, y)) { flashTip('This is under a shape — move the shape away first'); return; }
+  const node = c ? c.node : [x, y], at = c ? c.at : [x, y];
+  if (!trail) {
+    // a dot on a line would have nothing to hold on to, nor on the rim of a round canvas: there it waits for its side
+    if (c && node[0] === 'e' && !lineSides().has(c.id) && !(M.round && isBorderEdge(G.E[c.id]))) {
+      const op = opAddPath([node], false); if (op.err) { flashTip(op.err); return; }
+      commitGeo(op); setTrail({ nodes: [['v', op.dot]], at: [[G.V[op.dot].x, G.V[op.dot].y]] }); return;
+    }
+    setTrail({ nodes: [node], at: [at] }); return;
+  }
+  const { nodes } = trail, z = nodes.length - 1, last = trail.at[z], same = (a, b) => a[0] === b[0] && a[1] === b[1];
+  if (Math.hypot(at[0] - last[0], at[1] - last[1]) < 2) return;
+  if (trailCrosses(at, c && c.close)) { flashTip('The path can’t cross itself'); return; }
+  const anchored = typeof nodes[0][0] === 'string', closing = !!(c && (c.close || (z > 1 && typeof node[0] === 'string' && same(node, nodes[0]))));
+  if (!closing && !(c && anchored)) { trail.nodes.push(node); trail.at.push(at); syncHist(); nextTip(); return; }
+  const op = opAddPath(closing ? nodes : [...nodes, node], closing);
+  if (op.err) { flashTip(op.err); return; }
+  commitGeo(op, op.inside); setTrail(null);
+}
+// would going on to this point cross the path so far?
+function trailCrosses([x, y], closing) {
+  const p = trail.at, n = p.length, side = (a, b, c) => orient(a[0], a[1], b[0], b[1], c[0], c[1]), q = [x, y], a = p[n - 1];
+  for (let i = closing ? 1 : 0; i + 2 < n; i++) if (side(a, q, p[i]) * side(a, q, p[i + 1]) <= 0 && side(p[i], p[i + 1], a) * side(p[i], p[i + 1], q) <= 0) return true;
+  return false;
+}
+function drawTrail(px, stroke) {
+  const c = hover && hover.side, to = c ? c.at : hover && hover.at;
+  if (c && c.id !== undefined && G.E[c.id] && !trail) { const p = G.E[c.id].p; octx.beginPath(); for (let i = 0; i < p.length; i += 2) octx.lineTo(p[i], p[i + 1]); stroke('#ffd23f', 2); }
+  if (trail) {
+    octx.beginPath(); for (const p of trail.at) octx.lineTo(...p); stroke('#fff', 2);
+    if (to) { octx.beginPath(); octx.moveTo(...trail.at[trail.at.length - 1]); octx.lineTo(...to); stroke(trailCrosses(to, c && c.close) ? '#ff5a4a' : '#ffd23f', 2); }
+  }
+  const dot = ([x, y], r, col) => { octx.beginPath(); octx.arc(x, y, r * px, 0, 6.2832); octx.fillStyle = col; octx.fill(); octx.strokeStyle = 'rgba(10,14,24,.85)'; octx.lineWidth = 1.3 * px; octx.stroke(); };
+  if (trail) trail.at.forEach((p, i) => dot(p, i ? 4 : 5, i ? '#fff' : '#ffd23f'));
+  if (c) dot(c.at, 5.5, '#ffd23f');
+}
 // the pieces lying mostly inside a closed line
 function piecesInside(k) {
   const w = M.waveCtl[k], P = (M.waveCurves[k] || curveOf(w, w.pts)).p, n = P.length / 2, all = new Uint32Array(M.T), inn = new Uint32Array(M.T), rows = Array.from({ length: R }, () => []);
@@ -644,6 +723,7 @@ const strokeLenOf = p => { let L = 0; for (let i = 2; i < p.length; i += 2) L +=
 // delete a vertex; when that was the last one inside an enclosed region, the sides still crossing the inside go with it
 function deleteVertex(v) {
   if (G.waveV.has(v)) return opRemoveSides(G.V[v].e.filter(id => !G.waveE.has(id))) || { err: 'Nothing to merge here' };
+  const plain = opJoinSides(v); if (plain) return plain; // a dot along a side: the pieces stay as they are
   const within = (i, F) => G.V[i].e.every(id => F.has(G.E[id].f0) && F.has(G.E[id].f1));
   const around = [G.V[v].e.map(id => regionOf(G.E[id].f0)).find(r => r)].filter(r => r && within(v, r.F)).map(r => r.F);
   const sides = G.V[v].e.slice();

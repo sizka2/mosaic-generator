@@ -165,6 +165,7 @@ function loadLayout(s) {
   M.base.set(s.base);
   G = { V: s.V.slice(), E: s.E.slice(), FE: s.FE.map(q => new Set(q)), cells: s.cells.map(q => new Set(q)), waveV: new Map(s.waveV), waveE: new Map(s.waveE), arc: cloneArcs(s.arc) };
   M.wavePath = s.path.slice(); M.waveEff = s.eff.slice(); M.waveCurves = s.curves.slice();
+  padFaces(); // pieces may have been added since
 }
 // for each line, everything that decides the layout up to and including it
 function layoutKeys() {

@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Federo&family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
-<link href="css/style.css?v=1" rel="stylesheet">
+<link href="css/style.css?v=2" rel="stylesheet">
 </head>
 <body>
 <header>
@@ -106,11 +106,16 @@
         <button data-tool="free" aria-pressed="false" title="Free line (F)"><svg viewBox="0 0 24 24"><path d="M3 17c3-9 7-12 9-9s-4 8-1 10 7-3 10-11"/></svg>Free line</button>
         <button data-tool="ellipse" aria-pressed="false" title="Ellipse (O)"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9.5" ry="6.5"/></svg>Ellipse</button>
         <button data-tool="rect" aria-pressed="false" title="Rectangle (R)"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12"/></svg>Rectangle</button>
+        <button data-tool="side" aria-pressed="false" title="Add sides and dots (S)"><svg viewBox="0 0 24 24"><path d="M4 5l5 14h11l-2-12z"/><path d="M4 5l16 14" stroke-dasharray="2.5 2.5"/></svg>Add side</button>
+        <button data-tool="add" aria-pressed="false" title="Bring pieces back from grout (A)"><svg viewBox="0 0 24 24"><path d="M4 4h6l-1 6-5 1zM14 4h6v6l-5-1zM4 15l5-1 1 6H4z"/><path d="M17 14v6M14 17h6"/></svg>Add piece</button>
+        <button data-tool="grout" aria-pressed="false" title="Replace pieces with grout (X)"><svg viewBox="0 0 24 24"><path d="M4 4h6l-1 6-5 1zM14 4h6v6l-5-1zM4 15l5-1 1 6H4z"/><path d="M14.5 14.5l5 5M19.5 14.5l-5 5"/></svg>Grout</button>
       </div>
       <div class="rng" id="sizeRow"><label for="size">Brush size</label><output id="sizeO"></output><input type="range" id="size" min="0" max="90" step="1" value="0"></div>
       <div id="editRow" hidden>
         <label class="tog" for="snap" id="snapRow"><input type="checkbox" id="snap" role="switch"><span>Snap to nodes</span></label>
-        <p class="hint" id="editHint">Drag a dot to reshape the pieces around it, or a ring to move a shape. Squares bend a wave or reshape a line. With Snap to nodes on, the end of a line dropped on the end of another joins them. Hold Shift and drag the outline of a free line or shape to resize it as a whole. Select one and press Delete to remove it: a deleted dot takes its sides with it, merging the pieces around it into one; a deleted side merges the two pieces next to it; a deleted square leaves a gap in its line or shape. Shift + Delete removes the whole line or shape. A generated wave is always removed whole.</p>
+        <p class="hint" id="editHint">Drag a dot to reshape the pieces around it, or a ring to move a shape. Squares bend a wave or reshape a line. With Snap to nodes on, the end of a line dropped on the end of another joins them. Hold Shift and drag the outline of a free line or shape to resize it as a whole. Select one and press Delete to remove it: a deleted dot takes its sides with it, merging the pieces around it into one, unless it only joins two sides; a deleted side merges the two pieces next to it; a deleted square leaves a gap in its line or shape. Shift + Delete removes the whole line or shape. A generated wave is always removed whole.</p>
+        <p class="hint" id="groutHint" hidden>Grout takes pieces out and fills their place; Add piece brings them back with the colour they had. Click or drag, with the size set above. Grout is striped in this view and cannot be coloured. To lay a piece of another shape in it, close an outline with Add side.</p>
+        <p class="hint" id="sideHint" hidden>Click a side to put a dot on it, which Edit can drag. Go on from a dot or side to another to divide the pieces in between; clicks inside a piece on the way make it bend. Click the first point again to close an outline: everything inside becomes one new piece. Undo takes back the last point, Esc the whole path. To remove what you added, select it with Edit and press Delete.</p>
         <p class="hint" id="mergeHint" hidden>Click a region enclosed by lines, waves or the canvas edge to turn everything in it into one piece. It lights up under the pointer. If it doesn’t, there is a gap somewhere: close it by joining the ends, or delete the dots inside by hand.</p>
         <p class="hint" id="moveHint" hidden>Drag a wave, line or shape by its outline or one of its squares to move all of it, keeping its shape. It can go past the edge of the canvas; only the part on the canvas shapes the mosaic. Scroll the view, or drag past its edge, to reach the margin around the canvas; on a touch screen, scroll with two fingers.</p>
         <p class="hint" id="lineHint" hidden>Press where the line starts, drag, and release where it ends. Nearby corners of the pieces move onto it. With Snap to nodes on, it joins the end of another line when it starts or ends there. An end can sit anywhere, and sticks to the canvas edge when close to it. Lines stay when you generate a new pattern.</p>
@@ -153,8 +158,9 @@
       <div class="rng" id="bloomRow" hidden><label for="bloom">Bloom</label><output id="bloomO"></output><input type="range" id="bloom" min="0" max="100" step="1" value="45"></div>
       <div class="rng" id="iridRow" hidden><label for="irid">Iridescence</label><output id="iridO"></output><input type="range" id="irid" min="0" max="100" step="1" value="50"></div>
       <div class="rng" id="gleamRow" hidden><label for="gleam">Bloom</label><output id="gleamO"></output><input type="range" id="gleam" min="0" max="100" step="1" value="40"></div>
-      <div class="rng"><label for="outline">Outline thickness</label><output id="outlineO"></output><input type="range" id="outline" min="0" max="400" step="10" value="100"></div>
-      <div class="rng"><label for="geoOutline">Waves and lines thickness</label><output id="geoOutlineO"></output><input type="range" id="geoOutline" min="0" max="600" step="10" value="100"></div>
+      <div class="rng"><label for="outline">Outline thickness</label><output id="outlineO"></output><input type="range" id="outline" min="0" max="800" step="10" value="100"></div>
+      <div class="rng"><label for="geoOutline">Waves and lines thickness</label><output id="geoOutlineO"></output><input type="range" id="geoOutline" min="0" max="1200" step="10" value="100"></div>
+      <div class="rng"><label for="outlineVar">Outline width variance</label><output id="outlineVarO"></output><input type="range" id="outlineVar" min="0" max="100" step="10" value="0" title="How much outlines swell and narrow at random along each side"></div>
       <div class="bgrow">
         <div class="bgc"><input type="color" id="blank" value="#f3f0e8"><label for="blank">Uncoloured pieces</label></div>
         <div class="bgc" id="groutBox"><input type="color" id="grout" value="#a39b8f"><label for="grout" id="groutL">Grout</label></div>
@@ -163,19 +169,20 @@
       </details>
     </section>
     <section>
-      <p class="hint" style="margin:0"><kbd>B</kbd> brush · <kbd>G</kbd> bucket · <kbd>E</kbd> eraser · <kbd>V</kbd> edit · <kbd>M</kbd> move · <kbd>L</kbd> line · <kbd>F</kbd> free line · <kbd>O</kbd> ellipse · <kbd>R</kbd> rectangle · <kbd>I</kbd> merge inside · <kbd>Ctrl Z</kbd> undo · <kbd>Ctrl Y</kbd> redo</p>
+      <p class="hint" style="margin:0"><kbd>B</kbd> brush · <kbd>G</kbd> bucket · <kbd>E</kbd> eraser · <kbd>V</kbd> edit · <kbd>M</kbd> move · <kbd>L</kbd> line · <kbd>F</kbd> free line · <kbd>O</kbd> ellipse · <kbd>R</kbd> rectangle · <kbd>S</kbd> add side · <kbd>A</kbd> add piece · <kbd>X</kbd> grout · <kbd>I</kbd> merge inside · <kbd>Ctrl Z</kbd> undo · <kbd>Ctrl Y</kbd> redo</p>
     </section>
   </aside>
 </main>
 
-<script src="js/core.js?v=1"></script>
-<script src="js/generate.js?v=1"></script>
-<script src="js/graph.js?v=1"></script>
-<script src="js/lines.js?v=1"></script>
-<script src="js/surface.js?v=1"></script>
-<script src="js/export.js?v=1"></script>
-<script src="js/history.js?v=1"></script>
-<script src="js/geometry-view.js?v=1"></script>
-<script src="js/app.js?v=1"></script>
+<script src="js/core.js?v=2"></script>
+<script src="js/generate.js?v=2"></script>
+<script src="js/graph.js?v=2"></script>
+<script src="js/lines.js?v=2"></script>
+<script src="js/add.js?v=2"></script>
+<script src="js/surface.js?v=2"></script>
+<script src="js/export.js?v=2"></script>
+<script src="js/history.js?v=2"></script>
+<script src="js/geometry-view.js?v=2"></script>
+<script src="js/app.js?v=2"></script>
 </body>
 </html>

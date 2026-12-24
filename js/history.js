@@ -5,7 +5,7 @@ function persist() {
   saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(snapshot())); } catch (e) {} }, 400);
 }
 
-function applyOp(ids, vals) { for (let k = 0; k < ids.length; k++) cols[ids[k]] = vals[k]; for (const t of ids) paintTile(t); }
+function applyOp(ids, vals) { for (let k = 0; k < ids.length; k++) cols[ids[k]] = vals[k]; for (const t of ids) paintTile(t); geoLayer.stale = true; }
 function record(op) {
   undoS.push(op); if (undoS.length > 200) undoS.shift();
   redoS = []; syncHist();
@@ -14,10 +14,17 @@ function commit(ids, before, after) {
   if (!ids.length) return;
   record({ ids, before, after }); persist(); updateInfo();
 }
-function commitGeo(op) {
+// recolour: pieces that lose their colour in the same step
+function commitGeo(op, recolour) {
   if (busyGeo) return;
-  record({ geo: op }); edits.push(op.cmd);
-  refreshGeometry(); persist();
+  for (const [g, f] of op.split || []) cols[g] = colAt(f); // both parts of a divided piece keep its colour
+  const step = { geo: op }; record(step); edits.push(op.cmd);
+  refreshGeometry();
+  if (recolour) {
+    const ids = [...new Set(recolour.flatMap(matesOf))]; Object.assign(step, { ids, before: ids.map(t => cols[t]), after: ids.map(() => -1) });
+    applyOp(ids, step.after); updateInfo();
+  }
+  persist();
 }
 function commitWave(before) {
   record({ wave: { before, after: cloneWaves(M.waveCtl) } });
@@ -27,10 +34,12 @@ function commitWave(before) {
 // the lines last changed (replay) no longer fit the graph as recorded, so they are applied by laying the pattern again.
 function travel(from, to, side) {
   if (drag || busyGeo) return;
+  if (trail) { if (side === 'before') shortenTrail(); return; }
   const op = from.pop(); if (!op) return;
   if (op.wave) { M.waveCtl = cloneWaves(op.wave[side]); relayout(); }
   else if (op.geo) {
     if (side === 'before') edits.pop(); else edits.push(op.geo.cmd);
+    if (op.ids) applyOp(op.ids, op[side]);
     if (op.replay) relayout(); else { applyState(op.geo[side]); dropSel(); refreshGeometry(); }
   } else applyOp(op.ids, op[side]);
   to.push(op); syncHist(); persist(); updateInfo();
@@ -59,15 +68,17 @@ function relayout() {
     busyGeo = false; persist();
   }, slow ? 20 : 0);
 }
-function syncHist() { $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length; $('clearLines').disabled = !M || !M.waveCtl.some(w => drawn(w) && w.alive); }
+function syncHist() { $('undo').disabled = !undoS.length && !trail; $('redo').disabled = !redoS.length; $('clearLines').disabled = !M || !M.waveCtl.some(w => drawn(w) && w.alive); }
 
 function regenerate(keep, ed, wc) {
   $('busy').classList.add('on');
   setTimeout(() => {
+    trail = null;
     M = generate(st.seed, st.n, st.shape, {
       circle: st.circles, crescent: st.crescents, square: st.squares, triangle: st.triangles, wave: st.waves,
       sizes: st.sizes, squareUpright: st.squareUpright, overlap: st.overlap ? st.overlapAmt / 100 : 0, fillGaps: st.fillGaps
     }, st.canvas === 'round', st.canvas === 'seamless');
+    M.T0 = M.T;
     cv.style.background = M.round ? 'transparent' : '';
     G = null; edits = []; sel = null; drag = null;
     // saved waves apply only if they match the generated ones; lines are the user's own and always stay
@@ -83,6 +94,7 @@ function regenerate(keep, ed, wc) {
     derive(M);
     if (isGeo()) ensureGraph();
     geoLayer.stale = true;
+    if (keep && keep.length > M.T && (keep.length - M.T0) % 64 === 0) growPieces(keep.length); // pieces added by hand and then taken back
     cols = new Int32Array(M.T).fill(-1);
     if (keep && keep.length === M.T) cols.set(keep);
     if (!img) { img = ctx.createImageData(R, R); glowImg = ctx.createImageData(R, R); }

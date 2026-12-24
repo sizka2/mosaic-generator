@@ -8,10 +8,12 @@ document.querySelectorAll('.fold').forEach(d => d.addEventListener('toggle', () 
 
 function updateInfo() {
   if (!M) return;
+  syncGroutBox();
   let n = 0, np = 0, ns = 0;
   for (let t = 0; t < M.T; t++) {
     if (!M.pix[t].length || t === M.out) continue; // a deleted shape, a piece hidden under one, or outside the disc
     if (M.lead && M.lead[t] !== t) continue; // counted with the rest of its piece
+    if (isGrout(colAt(t))) continue;
     if (M.isShape[t]) ns++; else np++;
     if (colAt(t) >= 0) n++;
   }
@@ -29,18 +31,18 @@ const tileAt = (x, y) => {
 let stroke = null;
 function touchTile(t) {
   if (t === M.out || stroke.map.has(t)) return;
-  const after = st.tool === 'erase' ? -1 : paintColour(), all = matesOf(t);
-  if (st.tool === 'erase' && colAt(t) < 0) return;
+  if (isGrout(colAt(t)) !== (st.tool === 'add') || (st.tool === 'erase' && colAt(t) < 0)) return;
+  const after = st.tool === 'erase' ? -1 : swaps() ? swapGrout(colAt(t)) : paintColour(), all = matesOf(t);
   for (const u of all) { stroke.map.set(u, [cols[u], after]); cols[u] = after; }
   all.forEach(paintTile);
 }
 function dab(x, y) {
-  const rad = st.size;
-  if (rad < 1) { touchTile(tileAt(x, y)); return; }
+  const rad = st.size, touch = (x, y) => { if (!isGeo() || (x >= 0 && y >= 0 && x < R && y < R)) touchTile(tileAt(x, y)); }; // the margin around the Geometry view is not part of the mosaic
+  if (rad < 1) { touch(x, y); return; }
   const step = Math.max(2, Math.min(M.s / 3, rad / 3));
   for (let dy = -rad; dy <= rad; dy += step) for (let dx = -rad; dx <= rad; dx += step)
-    if (dx * dx + dy * dy <= rad * rad) touchTile(tileAt(x + dx, y + dy));
-  touchTile(tileAt(x, y));
+    if (dx * dx + dy * dy <= rad * rad) touch(x + dx, y + dy);
+  touch(x, y);
 }
 function strokeTo(x, y) {
   const [lx, ly] = stroke.last, dist = Math.hypot(x - lx, y - ly);
@@ -54,9 +56,15 @@ function endStroke() {
   for (const [t, [b, a]] of stroke.map) { ids.push(t); before.push(b); after.push(a); }
   stroke = null; commit(ids, before, after);
 }
+function dropStroke() {
+  if (!stroke) return;
+  const ids = [...stroke.map.keys()], before = ids.map(t => stroke.map.get(t)[0]);
+  stroke = null; applyOp(ids, before);
+}
 function bucket(x, y) {
   const t0 = tileAt(x, y);
   if (t0 === M.out) return;
+  if (isGrout(colAt(t0))) { flashTip(NO_PAINT); return; }
   if (colAt(t0) >= 0) { flashTip('Bucket fills uncoloured pieces — erase this one first to refill it'); return; }
   const near = neighbours(), seen = new Uint8Array(M.T), q = [t0], ids = [], before = [], after = [];
   seen[t0] = 1;
@@ -64,11 +72,12 @@ function bucket(x, y) {
     const t = q.pop(), c = paintColour();
     for (const w of matesOf(t)) {
       seen[w] = 1; ids.push(w); before.push(cols[w]); after.push(c);
-      for (const u of near[w]) if (!seen[u] && colAt(u) < 0 && u !== M.out) { for (const v of matesOf(u)) seen[v] = 1; q.push(u); }
+      for (const u of near[w]) if (!seen[u] && colAt(u) === -1 && u !== M.out) { for (const v of matesOf(u)) seen[v] = 1; q.push(u); }
     }
   }
   applyOp(ids, after); commit(ids, before, after);
 }
+const NO_PAINT = 'This is grout, which cannot be coloured — Add piece in the Geometry view brings it back';
 let tipT = 0;
 function flashTip(msg) { $('tip').textContent = msg; clearTimeout(tipT); tipT = setTimeout(() => $('tip').textContent = TIPS[st.tool], 2600); }
 
@@ -79,10 +88,12 @@ onBoth('pointerdown', e => {
   if (isGeo() && fingerDown(e)) return;
   if (!M || e.button > 0) return;
   const [x, y] = canvasPt(e);
-  if (isGeo()) { trackPtr(e); editDown(x, y, e); return; }
+  if (isGeo() && !swaps()) { trackPtr(e); editDown(x, y, e); return; }
+  if (busyGeo) return;
   if (st.tool === 'bucket') { bucket(x, y); return; }
-  cv.setPointerCapture(e.pointerId);
+  e.currentTarget.setPointerCapture(e.pointerId);
   stroke = { map: new Map(), last: [x, y] };
+  if (st.tool === 'brush' && isGrout(colAt(tileAt(x, y)))) flashTip(NO_PAINT);
   dab(x, y);
 });
 onBoth('pointermove', e => {
@@ -92,18 +103,18 @@ onBoth('pointermove', e => {
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     for (const ev of (evs.length ? evs : [e])) drag.raw.push(canvasPt(ev));
   }
-  if (isGeo()) { trackPtr(e); if (drag) edgeScroll(); if (M) { const [x, y] = canvasPt(e); editMove(x, y, e.shiftKey); } return; }
+  if (isGeo() && !swaps()) { trackPtr(e); if (drag) edgeScroll(); if (M) { const [x, y] = canvasPt(e); editMove(x, y, e.shiftKey); } return; }
   if (!stroke) return;
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   for (const ev of (evs.length ? evs : [e])) { const [x, y] = canvasPt(ev); strokeTo(x, y); }
 });
 onBoth('pointerup', e => { if (fingerUp(e)) return; endStroke(); editUp(); });
 onBoth('pointercancel', e => { if (fingerUp(e)) return; endStroke(); if (!cancelLine()) editUp(); });
-$('ov').addEventListener('pointerleave', () => { if (hover) { hover = null; drawOverlay(); } });
+$('ov').addEventListener('pointerleave', () => { if (hover) { hover = null; drawOverlay(); } if (!stroke) $('ring').style.display = 'none'; });
 cv.addEventListener('pointerleave', () => { if (!stroke) $('ring').style.display = 'none'; });
 function moveRing(e) {
   const ring = $('ring');
-  if (st.tool === 'bucket' || isGeo() || st.size < 1 || e.pointerType === 'touch') { ring.style.display = 'none'; return; }
+  if (st.tool === 'bucket' || (isGeo() && !swaps()) || st.size < 1 || e.pointerType === 'touch') { ring.style.display = 'none'; return; }
   const r = cv.getBoundingClientRect(), w = $('wrap').getBoundingClientRect(), d = st.size * 2 * r.width / R;
   ring.style.display = 'block'; ring.style.width = ring.style.height = d + 'px';
   ring.style.left = (e.clientX - w.left) + 'px'; ring.style.top = (e.clientY - w.top) + 'px';
@@ -113,6 +124,8 @@ function moveRing(e) {
 $('sw').innerHTML = PALETTE.map(c => `<button style="background:${c}" data-c="${c}" aria-label="Colour ${c}" aria-pressed="false"></button>`).join('');
 const lastTool = { canvas: 'brush', geometry: 'edit' }; // each view returns to the tool last used in it
 function setTool(t) {
+  if (stroke) endStroke();
+  if (trail) { trail = null; syncHist(); }
   st.tool = t;
   const geo = isGeo(), view = geo ? 'geometry' : 'canvas';
   lastTool[view] = t;
@@ -122,16 +135,16 @@ function setTool(t) {
   fingers.clear(); panning = null;
   $('canvasTools').hidden = $('colourSec').hidden = geo; $('geoTools').hidden = $('viewSec').hidden = !geo;
   $('editHint').hidden = t !== 'edit'; $('moveHint').hidden = t !== 'move'; $('lineHint').hidden = t !== 'line'; $('freeHint').hidden = t !== 'free';
-  $('mergeHint').hidden = t !== 'merge'; $('snapRow').hidden = !['edit', 'line', 'free'].includes(t); hover = null;
+  $('mergeHint').hidden = t !== 'merge'; $('groutHint').hidden = !swaps(); $('sideHint').hidden = t !== 'side'; $('snapRow').hidden = !['edit', 'line', 'free'].includes(t); hover = null;
   $('boxHint').hidden = !BOX[t]; if (BOX[t]) $('boxKind').textContent = BOX[t].toLowerCase();
   document.querySelectorAll('[data-tool]').forEach(b => b.setAttribute('aria-pressed', b.dataset.tool === t));
   $('sizeRow').style.opacity = t === 'bucket' ? .45 : 1;
-  $('sizeRow').hidden = geo; $('editRow').hidden = !geo;
+  $('sizeRow').hidden = geo && !swaps(); $('editRow').hidden = !geo;
   $('tip').textContent = TIPS[t];
   cv.style.cursor = ov.style.cursor = t === 'bucket' ? 'cell' : t === 'edit' || t === 'move' || t === 'merge' ? 'default' : 'crosshair';
   ov.style.display = geo ? 'block' : 'none';
   if (geo && M) ensureGraph();
-  drag = null; if (!geo || t === 'merge') sel = null;
+  drag = null; if (!geo || t === 'merge' || t === 'side' || swaps()) sel = null;
   if (entering) centrePane();
   sizeOverlay();
   if (M) syncSel();
@@ -178,13 +191,15 @@ document.querySelectorAll('[data-canvas]').forEach(b => b.addEventListener('clic
 for (const id of ['lustre', 'lv', 'hv', 'sv', 'vv', 'size']) $(id).addEventListener('input', () => { st[id] = +$(id).value; syncOutputs(); persist(); });
 $('pieces').addEventListener('input', syncOutputs);
 for (const k of SHAPES) $(k).addEventListener('input', syncOutputs);
+// tapestry seams take each piece's own colour, so there the grout colour only matters for pieces replaced with grout
+function syncGroutBox() { $('groutBox').hidden = st.style === 'tapestry' && !(cols && cols.some(isGrout)); }
 let bgRaf = 0, bgGrout = false;
 function applyBackground(groutChanged) {
   const glass = st.style === 'glass';
   BLANK = hexToRgb(st.blank); GROUT = hexToRgb(st.grout); WIRE = hexToRgb(st.wire);
   $('blank').value = st.blank; $('grout').value = glass ? st.wire : st.grout;
   $('groutL').textContent = glass ? 'Wire frame' : 'Grout';
-  $('groutBox').hidden = st.style === 'tapestry'; // tapestry seams take each piece's own colour
+  syncGroutBox();
   bgGrout = bgGrout || groutChanged;
   if (!M || bgRaf) return;
   bgRaf = requestAnimationFrame(() => {
@@ -195,14 +210,15 @@ function applyBackground(groutChanged) {
 }
 $('blank').addEventListener('input', () => { st.blank = $('blank').value; applyBackground(false); persist(); });
 $('grout').addEventListener('input', () => { st[st.style === 'glass' ? 'wire' : 'grout'] = $('grout').value; applyBackground(true); persist(); });
-$('bgReset').addEventListener('click', () => { st.blank = DEF_BLANK; st.grout = DEF_GROUT; st.wire = DEF_WIRE; st.outline = st.geoOutline = 100; applyBackground(true); applyOutlines(); persist(); });
-// outline thickness, in percent of the width that suits the piece size
-const OUTLINES = ['outline', 'geoOutline'];
+$('bgReset').addEventListener('click', () => { st.blank = DEF_BLANK; st.grout = DEF_GROUT; st.wire = DEF_WIRE; st.outline = st.geoOutline = 100; st.outlineVar = 0; applyBackground(true); applyOutlines(); persist(); });
+// outline thickness, in percent of the width that suits the piece size, and how much it varies
+const OUTLINES = ['outline', 'geoOutline', 'outlineVar'];
 let olT = 0, olCost = 0;
 function syncOutlines() {
   for (const k of OUTLINES) {
-    const n = stitches(st[k]);
     $(k).value = st[k];
+    if (k === 'outlineVar') { $(k + 'O').textContent = '±' + st[k] + '%'; continue; }
+    const n = stitches(k);
     $(k + 'O').textContent = st.style === 'tapestry' ? (n ? n + (n === 1 ? ' stitch' : ' stitches') : 'None') : st[k] ? st[k] + '%' : 'None';
   }
 }
@@ -242,7 +258,7 @@ $('dice').addEventListener('click', () => {
 });
 let armed = 0;
 $('gen').addEventListener('click', () => {
-  const has = cols && cols.some(c => c >= 0);
+  const has = cols && cols.some(c => c !== -1);
   if (has && !armed) {
     $('gen').textContent = 'Discard colours and generate?';
     armed = setTimeout(() => { armed = 0; $('gen').textContent = 'Generate'; }, 3500);
@@ -288,7 +304,7 @@ $('clearLines').addEventListener('click', () => {
   for (const w of M.waveCtl) if (drawn(w)) w.alive = false;
   sel = null; commitWave(before); if (isGeo()) syncSel();
 });
-const TOOL_KEYS = { b: 'brush', g: 'bucket', e: 'erase', v: 'edit', m: 'move', l: 'line', f: 'free', o: 'ellipse', r: 'rect', i: 'merge' };
+const TOOL_KEYS = { b: 'brush', g: 'bucket', e: 'erase', x: 'grout', a: 'add', s: 'side', v: 'edit', m: 'move', l: 'line', f: 'free', o: 'ellipse', r: 'rect', i: 'merge' };
 addEventListener('keydown', e => {
   if (e.target.matches('input[type=text]')) return;
   const k = e.key.toLowerCase();
@@ -297,7 +313,7 @@ addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (TOOL_KEYS[k]) setTool(TOOL_KEYS[k]);
   else if ((e.key === 'Delete' || e.key === 'Backspace') && isGeo() && sel) { e.preventDefault(); deleteSel(e.shiftKey); }
-  else if (e.key === 'Escape' && isGeo()) { if (drag) dropDrag(); else if (st.tool === 'merge') setTool('edit'); else { sel = null; syncSel(); } }
+  else if (e.key === 'Escape' && isGeo()) { if (trail) { drag = null; setTrail(null); drawOverlay(); } else if (drag) dropDrag(); else if (st.tool === 'merge') setTool('edit'); else { sel = null; syncSel(); } }
 });
 
 /* ---------- saving an image ---------- */

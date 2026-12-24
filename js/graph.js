@@ -11,7 +11,7 @@ function derive(m) {
     if (x < bx0[t]) bx0[t] = x; if (x > bx1[t]) bx1[t] = x; if (y < by0[t]) by0[t] = y; if (y > by1[t]) by1[t] = y;
   }
   const pix = Array.from({ length: T }, (_, t) => all.subarray(start[t], start[t + 1]));
-  Object.assign(m, { pix, bx0, by0, bx1, by1, adj: null, joints: null, nac: null, tap: null, shaded: null });
+  Object.assign(m, { pix, bx0, by0, bx1, by1, adj: null, joints: null, nac: null, vary: null, tap: null, shaded: null });
   joinParts(m);
 }
 // Seamless: which parts of pieces belong together across the edge, worked out from where they meet, because pieces may have
@@ -416,7 +416,7 @@ function applyState(s) {
 // --- operations ---
 function planMove(v, x, y) {
   const V0 = G.V[v];
-  if (V0.dead || isCorner(V0)) return null;
+  if (!V0 || V0.dead || isCorner(V0)) return null; // gone, or never made because the step that added it no longer fits
   if (M.round && V0.e.some(id => isBorderEdge(G.E[id]))) return null; // points on the rim of a round canvas stay put
   if (M.seamless && onBorder(V0)) return null; // so do those on the edge of a seamless one, or it would no longer join up
   if (G.waveV && G.waveV.has(v)) return null; // corners on a wave follow the wave
@@ -454,7 +454,7 @@ function opMoveVertex(v, x, y) {
 // and colour). Corners left joining just two sides are dissolved, so the new piece has clean edges.
 function opMerge(v) {
   const V0 = G.V[v];
-  if (V0.dead) return { err: 'That point is gone' };
+  if (!V0 || V0.dead) return { err: 'That point is gone' };
   if (isCorner(V0)) return { err: 'The corners of the square stay put' };
   if (G.waveV && G.waveV.has(v)) { const n = riderName(v); return { err: `This corner follows a ${n} — drag or delete the ${n}’s squares instead` }; }
   const inner = V0.e.filter(id => !isBorderEdge(G.E[id]));
@@ -544,6 +544,8 @@ function opDeleteShape(k) {
 function runCmd(c) {
   if (c[0] === 'v') return opMoveVertex(c[1], c[2], c[3]);
   if (c[0] === 'vd') { const r = opMerge(c[1]); return r && !r.err ? r : null; }
+  if (c[0] === 'a') { const r = opAddPath(c[1], !!c[2], c.slice(3)); return r.err ? null : r; }
+  if (c[0] === 'j') return opJoinSides(c[1]);
   if (c[0] === 'm') return opRemoveSides(c.slice(1));
   if (c[0] === 's') return opMoveShape(c[1], c[2], c[3]);
   if (c[0] === 'sd') return opDeleteShape(c[1]);

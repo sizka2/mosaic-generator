@@ -58,7 +58,7 @@ function indexStitches(tp) {
 function setTapColour(tp, t) {
   const c = colAt(t);
   let r, g, b;
-  if (c < 0) [r, g, b] = BLANK;
+  if (c < 0) [r, g, b] = isGrout(c) ? GROUT : BLANK;
   else {
     const [h, s, v] = rgbToHsv(c >> 16 & 255, c >> 8 & 255, c & 255);
     [r, g, b] = hsvToRgb(h, s * 0.84, v * 0.97);
@@ -89,13 +89,15 @@ function paintCell(tp, c) {
   }
 }
 // tapestry outlines come in whole stitches: each kind of seam widened to its own number of them
-const stitches = pct => Math.round(pct / 100);
+const MOST = { outline: 4, geoOutline: 6 }; // more would darken the whole canvas
+const stitches = k => Math.min(MOST[k], Math.round(st[k] / 100));
 function wideSeams(tp) {
-  const { C, cl, seam } = tp, out = new Uint8Array(C * C);
-  for (const [bit, n] of [[1, stitches(st.outline)], [2, stitches(st.geoOutline)]]) {
-    const lo = -Math.floor((n - 1) / 2);
+  const { C, cl, seam } = tp, out = new Uint8Array(C * C), amt = st.outlineVar / 100, u = amt ? vary().u : null;
+  for (const [bit, most] of [[1, stitches('outline')], [2, stitches('geoOutline')]]) {
+    if (!most) continue;
     for (let cy = 0; cy < C; cy++) for (let cx = 0; cx < C; cx++) {
       if (!(seam[cy * C + cx] & bit)) continue;
+      const n = u ? Math.max(1, Math.round(most * (1 + amt * u[(cy * STITCH + MID) * R + cx * STITCH + MID]))) : most, lo = -Math.floor((n - 1) / 2);
       for (let y = Math.max(0, cy + lo); y < Math.min(C, cy + lo + n); y++) for (let x = Math.max(0, cx + lo); x < Math.min(C, cx + lo + n); x++) {
         const c = y * C + x; if (bit === 1 || !M.isShape[cl[c]]) out[c] = 1; // waves and lines pass under shapes
       }
@@ -128,6 +130,20 @@ function nacre() {
   for (let i = 0; i < R * R; i++) grow(i);
   return (M.nac = { tint, lum, grow });
 }
+// Outline width variance: how much wider or narrower the outline is at each pixel, from -1 to 1, changing smoothly along
+// it. Every piece has its own part of the noise, so the two edges of an outline vary independently.
+function vary() {
+  if (M.vary) return M.vary;
+  const { T, lab, lead } = M, rng = mulberry(hashStr(st.seed + '/width')), n1 = canvasNoise(makeNoise(rng), !!M.cross), n2 = canvasNoise(makeNoise(rng), !!M.cross);
+  const u = new Float32Array(R * R), ou = new Float32Array(T), ov = new Float32Array(T), f = 1.6 / M.s;
+  for (let t = 0; t < T; t++) { ou[t] = rng() * 200; ov[t] = rng() * 200; } // piece by piece, so that more pieces leave these as they are
+  const grow = i => {
+    const t = lead ? lead[lab[i]] : lab[i], x = i % R, y = (i / R) | 0;
+    u[i] = Math.min(1, Math.max(-1, n1(x, y, f, ou[t], ov[t]) * 1.3 + n2(x, y, f * 2.3, ov[t], ou[t]) * 0.4));
+  };
+  for (let i = 0; i < R * R; i++) grow(i);
+  return (M.vary = { u, grow });
+}
 // Granite: fine light and dark flecks over the whole canvas, about -1 to 1, for ceramic pieces with extra lustre
 function granite() {
   if (M.granite) return M.granite;
@@ -146,14 +162,18 @@ function jointWidths(style) {
   const full = style === 'glass' ? Math.max(1.05, M.gwid * 0.68) : M.gwid, wide = pct => pct ? full * (pct / 100) : -0.2;
   return [wide(st.outline), wide(st.geoOutline)];
 }
-// M.near: distance to the nearest joint, shifted near waves and lines so that every joint ends at w1. M.wire: the plain
-// distance to the wave or line where that is the nearest, otherwise 0. Looks at the pixels in rows; touched(i) is
-// called for each one that changed.
+// M.near: distance to the nearest joint, shifted by how much wider or narrower than w1 that joint is there, so that every
+// joint ends at w1. M.wire: the way across that joint, 0 in its middle and 1 at its edge. Looks at the pixels in rows;
+// touched(i) is called for each one that changed.
 function fitDistances([w1, w2], rows, touched) {
-  const { lab, isShape, near, wire } = M, { plain, line } = joints(), dw = w1 - w2;
+  const { lab, isShape, near, wire } = M, { plain, line } = joints(), amt = st.outlineVar / 100, u = amt ? vary().u : null;
+  // the half width at pixel i: never less than a hairline, and on wide joints varying by a part of a piece at most
+  const swing = w => amt * Math.min(w, M.s * 0.15), s1 = swing(w1), s2 = swing(w2), least = 0.75;
+  const at = (w, s, i) => u && w > 0 ? Math.max(Math.min(w, least), w + s * u[i]) : w;
   for (let y = 0; y < R; y++) for (let i = y * R + rows.lo[y], end = y * R + rows.hi[y]; i <= end; i++) {
-    const n = plain.D[i]; let v = n, g = 0;
-    if (line && !isShape[lab[i]]) { const q = Math.fround(line.D[i] + dw); if (q < n) { v = q; g = line.D[i]; } } // waves and lines pass under shapes
+    let d = plain.D[i], w = at(w1, s1, i), v = Math.fround(d + (w1 - w));
+    if (line && !isShape[lab[i]]) { const h = at(w2, s2, i), q = Math.fround(line.D[i] + (w1 - h)); if (q < v) { v = q; d = line.D[i]; w = h; } } // waves and lines pass under shapes
+    const g = Math.fround(Math.max(0, d - 0.5) / Math.max(0.01, w));
     if (v === near[i] && g === wire[i]) continue;
     near[i] = v; wire[i] = g; if (touched) touched(i);
   }
@@ -185,16 +205,15 @@ const LIGHT = {
       GL[i] = AL[i] * smooth(-0.05, 0.45, l);
     };
   },
-  glass([w1, w2]) {
+  glass([w1]) {
     const { lab, grain, tex, sheen, bev, wire, band, AL, SH, SP, GN, GL } = M;
     return (i, d, dot) => {
       const g = smooth(w1, band[lab[i]], d), rim = 1 - smooth(w1, w1 + bev * 0.4, d);
       const edge = Math.exp(-(((d - w1 - 1.5) / 1.1) ** 2)); // refracted bright line inside the frame
-      const wt = Math.max(0, (wire[i] || d) - 0.5) / Math.max(0.01, wire[i] ? w2 : w1); // 0 at wire centre, 1 at its edge
       AL[i] = smooth(w1 - .55, w1 + .55, d);
       SH[i] = 0.84 + 0.24 * Math.sqrt(g) - 0.05 * rim + tex[i] * 0.08 + sheen[lab[i]] * 0.7;
       SP[i] = edge * (0.3 + 0.7 * Math.max(0, dot)) * 75 + Math.max(0, dot) * rim * 28 + Math.max(0, tex[i] - 0.25) * 60 * g;
-      GN[i] = 0.45 + 0.75 * Math.exp(-((wt / 0.45) ** 2)) + grain[i] * 2; // rounded metal wire with a lit spine
+      GN[i] = 0.45 + 0.75 * Math.exp(-((wire[i] / 0.45) ** 2)) + grain[i] * 2; // rounded metal wire with a lit spine
       GL[i] = AL[i] * (0.3 + 0.7 * g);
     };
   }
@@ -225,7 +244,7 @@ function shadeStitch(tp, c) {
     GL[i] = 0;
   }
 }
-const lookKey = () => [st.style, st.outline, st.geoOutline].join();
+const lookKey = () => [st.style, st.outline, st.geoOutline, st.outlineVar].join();
 function shade(style) {
   M.shaded = lookKey();
   if (style === 'tapestry') {
@@ -233,7 +252,7 @@ function shade(style) {
     for (let c = 0; c < tp.C * tp.C; c++) shadeStitch(tp, c);
     return;
   }
-  if (M.lead) for (let t = 0; t < M.T; t++) M.sheen[t] = M.sheen[M.lead[t]];
+  if (M.lead) { M.sheen0 = M.sheen0 || M.sheen.slice(); for (let t = 0; t < M.T; t++) M.sheen[t] = M.sheen0[M.lead[t]]; }
   const w = jointWidths(style);
   M.near = M.near || new Float32Array(R * R); M.wire = M.wire || new Float32Array(R * R);
   fitDistances(w, spans(true));
@@ -260,7 +279,7 @@ function updateSurface() {
   const rows = [updateField(J.plain, bits, changed)];
   if (J.line) rows.push(updateField(J.line, bits, changed));
   else if (bits.some(b => b)) { J.line = distanceField(bits, 1); rows.push(spans(true)); }
-  if (M.nac) for (const i of moved) M.nac.grow(i);
+  for (const p of [M.nac, M.vary]) if (p) for (const i of moved) p.grow(i);
   if (st.style === 'tapestry') updateStitches(moved); else { M.tap = null; updatePixels(moved, tiles, rows); }
   flush();
 }
@@ -311,7 +330,7 @@ base.width = base.height = glowC.width = glowC.height = R;
 b1.width = b1.height = 256; b2.width = b2.height = 64;
 let glowImg = null;
 function paintTile(t) {
-  if (st.hideOutlines) geoLayer.stale = true; // even for a piece too small to own a stitch
+  if (st.hideOutlines || isGeo()) geoLayer.stale = true; // even for a piece too small to own a stitch
   if (st.style === 'tapestry') {
     const tp = tapestry(); setTapColour(tp, t);
     for (let k = tp.tStart[t]; k < tp.tStart[t + 1]; k++) paintCell(tp, tp.tCells[k]);
@@ -328,9 +347,10 @@ function paintTile(t) {
   if (st.style === 'nacre') { paintNacre(t, r, g, b, m); grow(t); return; }
   const tint = film && glass ? nacre().tint : null, stone = film && !glass ? granite() : null, { tex } = M;
   const J = glass ? WIRE : GROUT;
-  const { AL, SH, SP, GN, GL, alpha } = M, gd = glowImg.data, out = t === M.out;
+  const { AL, SH, SP, GN, GL, alpha } = M, gd = glowImg.data, out = t === M.out, bare = out || isGrout(c);
+  const plate = glass && isGrout(c), { grain } = M; // a piece turned to metal is flat, without the wires' lit spine
   for (const i of M.pix[t]) {
-    const a = out ? 0 : AL[i], sh = SH[i], sp = SP[i] * dull, gn = GN[i], o = i * 4, ia = 1 - a;
+    const a = bare ? 0 : AL[i], sh = SH[i], sp = SP[i] * dull, gn = plate ? 0.6 + grain[i] * 2 : GN[i], o = i * 4, ia = 1 - a;
     let pr = r * sh + sp, pg = g * sh + sp, pb = b * sh + sp;
     if (tint) { // the film tints the piece and lays a little coloured light on it, which is what shows on dark pieces
       const k = film * 2.2, tr = tint[i * 3] - 1, tg = tint[i * 3 + 1] - 1, tb = tint[i * 3 + 2] - 1;
@@ -347,7 +367,7 @@ function paintTile(t) {
 }
 // the colour lies under a silvery film: slightly greyed, tinted by the interference colours, which show most in the light
 function paintNacre(t, r, g, b, lustre) {
-  const { AL, SH, SP, GN, GL, alpha } = M, { tint } = nacre(), d = img.data, gd = glowImg.data, out = t === M.out;
+  const { AL, SH, SP, GN, GL, alpha } = M, { tint } = nacre(), d = img.data, gd = glowImg.data, out = t === M.out || isGrout(colAt(t));
   const q = st.irid / 50 * lustre, dull = 0.4 + 0.6 * Math.min(1, lustre); // 50%: the tint as it comes
   const y = (r * 0.3 + g * 0.59 + b * 0.11) * 0.9 + 22, m = 0.16;
   r += (y - r) * m; g += (y - g) * m; b += (y - b) * m;
@@ -402,7 +422,7 @@ function flush() {
   bctx.putImageData(img, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
   if (st.style === 'glass' || st.style === 'nacre') gctx.putImageData(glowImg, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
   compose();
-  if (st.hideOutlines) { geoLayer.stale = true; if (isGeo()) drawOverlay(); } // its flat colours follow, also when painting in the Canvas view
+  if (st.hideOutlines || isGeo()) { geoLayer.stale = true; if (isGeo()) drawOverlay(); } // its flat colours follow, also when painting in the Canvas view
 }
 function paintAll() {
   if (st.style === 'tapestry') { // every stitch once, after all yarn colours are known

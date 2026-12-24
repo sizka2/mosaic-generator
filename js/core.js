@@ -46,7 +46,10 @@ function canvasNoise(n, seam) {
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 let M = null;       
-let cols = null;     // Int32Array per tile: packed rgb, with the piece's lustre above it (see lustreOf), or -1
+let cols = null;     // Int32Array per tile: packed rgb, with the piece's lustre above it (see lustreOf), or -1, or below for grout
+// A piece taken out and replaced with grout is kept as a number below -1 that still holds its colour. swapGrout turns either
+// into the other.
+const isGrout = c => c < -1, swapGrout = c => -3 - c;
 let img = null;
 
 // Waves: smooth curves from one edge of the canvas to another through three inner points.
@@ -91,7 +94,7 @@ const st = {
   seed: 'trencadis', n: 700, shape: 'organic', canvas: 'square', fillGaps: true,
   circles: 0, crescents: 0, squares: 0, triangles: 0, waves: 0, breaks: 0, sizes: null, squareUpright: false, overlap: false, overlapAmt: 50,
   tool: 'brush', size: 0, col: '#1f5fc4', lustre: 50, lv: 0, hv: 8, sv: 10, vv: 12,
-  style: 'ceramic', blank: DEF_BLANK, grout: DEF_GROUT, wire: DEF_WIRE, bloom: 45, irid: 50, gleam: 40, outline: 100, geoOutline: 100,
+  style: 'ceramic', blank: DEF_BLANK, grout: DEF_GROUT, wire: DEF_WIRE, bloom: 45, irid: 50, gleam: 40, outline: 100, geoOutline: 100, outlineVar: 0,
   hideVerts: false, hideLineVerts: false, hideOutlines: false, snap: true
 };
 const SIZE_KINDS = ['circle', 'crescent', 'square', 'triangle'];
@@ -105,6 +108,9 @@ const TIPS = {
   brush: 'Click or drag to colour pieces',
   bucket: 'Click an uncoloured piece to fill its region',
   erase: 'Click or drag to remove colour',
+  grout: 'Click or drag to replace pieces with grout',
+  add: 'Click or drag over grout to bring its pieces back',
+  side: 'Click a dot, a side or inside a piece to start',
   edit: 'Drag dots to reshape pieces · rings move shapes · squares bend waves and lines · Shift-drag resizes free lines and shapes',
   move: 'Drag a wave, line or shape by its outline',
   line: 'Drag from one end of the line to the other',
@@ -120,4 +126,5 @@ const BOX = { ellipse: 'Circle', rect: 'Square' }; // tools dragged from corner 
 // from, M.mates which parts belong with it (see joinParts in graph.js).
 const colAt = t => cols[M.lead ? M.lead[t] : t];
 const matesOf = t => M.mates && M.mates[t] || [t];
-const isGeo = () => ['edit', 'move', 'line', 'free', 'ellipse', 'rect', 'merge'].includes(st.tool);
+const isGeo = () => ['edit', 'move', 'line', 'free', 'ellipse', 'rect', 'merge', 'grout', 'add', 'side'].includes(st.tool);
+const swaps = () => st.tool === 'grout' || st.tool === 'add'; // these are used like brushes
